@@ -55,7 +55,8 @@ import {
   deleteBannerFromSupabase, 
   saveSchoolInfoToSupabase,
   uploadImageToSupabaseStorage,
-  uploadFileToSupabaseStorage
+  uploadFileToSupabaseStorage,
+  supabase
 } from '../lib/supabase';
 
 interface AdminPanelProps {
@@ -89,9 +90,10 @@ export default function AdminPanel({
 }: AdminPanelProps) {
 
   // Login credentials
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // Tab management
   const [activeTab, setActiveTab] = useState<'notices' | 'applications' | 'routines' | 'banners' | 'settings'>('notices');
@@ -174,19 +176,31 @@ export default function AdminPanel({
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (username === 'Mustakimbillah1757' && password === '191491') {
-      setIsLoggedIn(true);
-      setLoginError('');
+    setIsLoggingIn(true);
+    setLoginError('');
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password
+    });
+
+    if (error) {
+      setLoginError(error.message === 'Invalid login credentials'
+        ? 'ইমেইল অথবা পাসওয়ার্ড ভুল! আবার চেষ্টা করুন।'
+        : error.message);
     } else {
-      setLoginError('ভুল ইউজারনেম অথবা পাসওয়ার্ড! আবার চেষ্টা করুন।');
+      setIsLoggedIn(true);
     }
+
+    setIsLoggingIn(false);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
     setIsLoggedIn(false);
-    setUsername('');
+    setEmail('');
     setPassword('');
   };
 
@@ -769,13 +783,14 @@ export default function AdminPanel({
             )}
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">ইউজারনেম (Username)</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">ইমেইল (Email)</label>
               <input
-                type="text"
+                type="email"
                 required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="ইউজারনেম লিখুন"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@example.com"
+                autoComplete="email"
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
               />
             </div>
@@ -788,15 +803,17 @@ export default function AdminPanel({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="পাসওয়ার্ড লিখুন"
+                autoComplete="current-password"
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
               />
             </div>
 
             <button
               type="submit"
+              disabled={isLoggingIn}
               className="w-full py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-lg text-sm transition-colors cursor-pointer shadow-sm"
             >
-              প্রবেশ করুন (Login)
+              {isLoggingIn ? 'প্রবেশ করা হচ্ছে...' : 'প্রবেশ করুন (Login)'}
             </button>
 
             <div className="pt-2 text-center text-xs text-gray-400 font-medium">
