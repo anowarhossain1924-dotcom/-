@@ -12,6 +12,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { useDynamicAppIcon } from './hooks/useDynamicAppIcon';
 import StudyChatbot from './components/StudyChatbot';
 import StudyFloatingWidget from './components/StudyFloatingWidget';
+import { supabase } from './lib/supabase';
 
 import { 
   Notice, 
@@ -59,6 +60,20 @@ const CLASSES = ['Play', 'Nursery', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 
 export default function App() {
   const [currentView, setView] = useState<string>('home');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setIsAdminLoggedIn(!!data.session);
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsAdminLoggedIn(!!session);
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
 
   // --- THEME STATE (LIGHT / DARK MODE) ---
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {

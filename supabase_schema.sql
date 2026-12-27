@@ -387,3 +387,75 @@ BEGIN
 EXCEPTION
     WHEN OTHERS THEN NULL;
 END $$;
+
+-- ============================================================
+-- AUTHENTICATED ADMIN LOGIN MIGRATION
+-- Run this section in the Supabase SQL editor after enabling
+-- Email/Password authentication and creating an admin user.
+-- ============================================================
+
+-- Public reads remain available, but writes require a Supabase Auth session.
+-- Admission submissions remain public; admission records are admin-only to read.
+
+DO $$
+DECLARE
+    protected_table TEXT;
+    policy_name TEXT;
+BEGIN
+    FOREACH protected_table IN ARRAY ARRAY[
+        'settings','about','hero','notices','teachers','gallery','events','results',
+        'class_routines','exam_routines','committee','principal','contact','videos'
+    ]
+    LOOP
+        FOREACH policy_name IN ARRAY ARRAY[
+            protected_table || '_insert',
+            protected_table || '_update',
+            protected_table || '_delete'
+        ]
+        LOOP
+            EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', policy_name, protected_table);
+        END LOOP;
+
+        EXECUTE format(
+            'CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (true)',
+            protected_table || '_insert_authenticated',
+            protected_table
+        );
+        EXECUTE format(
+            'CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (true) WITH CHECK (true)',
+            protected_table || '_update_authenticated',
+            protected_table
+        );
+        EXECUTE format(
+            'CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (true)',
+            protected_table || '_delete_authenticated',
+            protected_table
+        );
+    END LOOP;
+END $$;
+
+-- Protect admission applications: public submit, authenticated manage/read.
+DROP POLICY IF EXISTS "admissions_select" ON public.admissions;
+CREATE POLICY "admissions_select_authenticated" ON public.admissions
+    FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "admissions_insert" ON public.admissions;
+CREATE POLICY "admissions_insert_public" ON public.admissions
+    FOR INSERT TO anon, authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "admissions_update" ON public.admissions;
+CREATE POLICY "admissions_update_authenticated" ON public.admissions
+    FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "admissions_delete" ON public.admissions;
+CREATE POLICY "admissions_delete_authenticated" ON public.admissions
+    FOR DELETE TO authenticated USING (true);
+
+-- Storage: public reads, authenticated writes only.
+DO $$
+BEGIN
+    DROP POLICY IF EXISTS "Public Storage Upload" ON storage.objects;
+    CREATE POLICY "Authenticated Storage Upload" ON storage.objects
+        FOR INSERT TO authenticated WITH CHECK (bucket_id = 'school-assets');
+
+    DROP POLICY IF EXISTS "Public Storage Delete" ON storage.objects;
+    CREATE POLICY "Authenticated Storage Delete" ON storage.objects
+        FOR DELETE TO authenticated USING (bucket_id = 'school-assets');
+END $$;
