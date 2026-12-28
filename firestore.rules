@@ -1,0 +1,340 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'anowarhossain1924@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidAdmin(data, docId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        data.uid is string && data.uid == docId && isValidId(data.uid) &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+        data.role is string && data.role == 'admin' &&
+        data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    function isValidNotice(data, docId) {
+      return data.keys().hasAll(['id', 'title', 'content', 'date', 'time', 'isPinned', 'published']) &&
+        data.keys().hasOnly(['id', 'title', 'content', 'date', 'time', 'isPinned', 'image', 'published']) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        data.content is string && data.content.size() > 0 && data.content.size() <= 10000 &&
+        data.date is string && data.date.size() > 0 && data.date.size() <= 64 &&
+        data.time is string && data.time.size() > 0 && data.time.size() <= 64 &&
+        data.isPinned is bool &&
+        data.published is bool &&
+        isOptionalString(data, 'image', 700000);
+    }
+
+    function isValidClassRoutine(data, docId) {
+      return data.keys().hasAll(['id', 'className', 'subject', 'teacherName', 'time', 'room', 'day']) &&
+        data.keys().hasOnly([
+          'id', 'className', 'subject', 'teacherName', 'time', 'room', 'day',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'isFullRoutine', 'note', 'uploadedAt'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.className is string && data.className.size() > 0 && data.className.size() <= 64 &&
+        data.subject is string && data.subject.size() > 0 && data.subject.size() <= 200 &&
+        data.teacherName is string && data.teacherName.size() <= 160 &&
+        data.time is string && data.time.size() <= 100 &&
+        data.room is string && data.room.size() <= 80 &&
+        data.day is string && data.day.size() <= 64 &&
+        isOptionalString(data, 'attachmentUrl', 750000) &&
+        isOptionalString(data, 'attachmentName', 255) &&
+        isOptionalString(data, 'attachmentType', 32) &&
+        isOptionalBool(data, 'isFullRoutine') &&
+        isOptionalString(data, 'note', 1000) &&
+        isOptionalString(data, 'uploadedAt', 64);
+    }
+
+    function isValidExamRoutine(data, docId) {
+      return data.keys().hasAll(['id', 'className', 'subject', 'date', 'day', 'time', 'room']) &&
+        data.keys().hasOnly([
+          'id', 'className', 'subject', 'date', 'day', 'time', 'room',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'isFullRoutine', 'examTitle', 'note', 'uploadedAt'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.className is string && data.className.size() > 0 && data.className.size() <= 64 &&
+        data.subject is string && data.subject.size() > 0 && data.subject.size() <= 200 &&
+        data.date is string && data.date.size() <= 100 &&
+        data.day is string && data.day.size() <= 64 &&
+        data.time is string && data.time.size() <= 100 &&
+        data.room is string && data.room.size() <= 80 &&
+        isOptionalString(data, 'attachmentUrl', 750000) &&
+        isOptionalString(data, 'attachmentName', 255) &&
+        isOptionalString(data, 'attachmentType', 32) &&
+        isOptionalBool(data, 'isFullRoutine') &&
+        isOptionalString(data, 'examTitle', 200) &&
+        isOptionalString(data, 'note', 1000) &&
+        isOptionalString(data, 'uploadedAt', 64);
+    }
+
+    function isValidAdmission(data, docId) {
+      return data.keys().hasAll([
+          'id', 'studentNameBn', 'studentNameEn', 'dateOfBirth', 'gender', 'classApplied',
+          'guardianName', 'guardianRelation', 'guardianNID', 'phoneNumber',
+          'presentAddress', 'permanentAddress', 'submittedAt', 'status'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentNameBn', 'studentNameEn', 'dateOfBirth', 'gender', 'classApplied',
+          'prevSchool', 'bloodGroup',
+          'guardianName', 'guardianRelation', 'guardianNID', 'guardianOccupation',
+          'phoneNumber', 'email', 'presentAddress', 'permanentAddress',
+          'submittedAt', 'status'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.studentNameBn is string && data.studentNameBn.size() > 0 && data.studentNameBn.size() <= 160 &&
+        data.studentNameEn is string && data.studentNameEn.size() > 0 && data.studentNameEn.size() <= 160 &&
+        data.dateOfBirth is string && data.dateOfBirth.size() > 0 && data.dateOfBirth.size() <= 64 &&
+        data.gender is string && data.gender.size() > 0 && data.gender.size() <= 32 &&
+        data.classApplied is string && data.classApplied.size() > 0 && data.classApplied.size() <= 64 &&
+        isOptionalString(data, 'prevSchool', 200) &&
+        isOptionalString(data, 'bloodGroup', 16) &&
+        data.guardianName is string && data.guardianName.size() > 0 && data.guardianName.size() <= 160 &&
+        data.guardianRelation is string && data.guardianRelation.size() > 0 && data.guardianRelation.size() <= 64 &&
+        data.guardianNID is string && data.guardianNID.size() > 0 && data.guardianNID.size() <= 64 &&
+        isOptionalString(data, 'guardianOccupation', 120) &&
+        data.phoneNumber is string && data.phoneNumber.size() > 0 && data.phoneNumber.size() <= 40 &&
+        isOptionalString(data, 'email', 200) &&
+        data.presentAddress is string && data.presentAddress.size() > 0 && data.presentAddress.size() <= 400 &&
+        data.permanentAddress is string && data.permanentAddress.size() > 0 && data.permanentAddress.size() <= 400 &&
+        data.submittedAt is string && data.submittedAt.size() > 0 && data.submittedAt.size() <= 80 &&
+        data.status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidBanner(data, docId) {
+      return data.keys().hasAll(['id', 'imageUrl', 'title', 'subtitle']) &&
+        data.keys().hasOnly(['id', 'imageUrl', 'title', 'subtitle', 'sortOrder']) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.imageUrl is string && data.imageUrl.size() > 0 && data.imageUrl.size() <= 750000 &&
+        data.title is string && data.title.size() <= 240 &&
+        data.subtitle is string && data.subtitle.size() <= 500 &&
+        (!('sortOrder' in data) || data.sortOrder is number);
+    }
+
+    function isValidSchoolInfo(data) {
+      return data.keys().hasAll([
+          'about', 'history', 'mission', 'vision', 'facilities',
+          'contactPhone', 'contactEmail', 'whatsappNumber', 'address'
+        ]) &&
+        data.keys().hasOnly([
+          'about', 'history', 'mission', 'vision', 'facilities',
+          'contactPhone', 'contactEmail', 'whatsappNumber', 'address', 'logoUrl'
+        ]) &&
+        data.about is string && data.about.size() <= 4000 &&
+        data.history is string && data.history.size() <= 6000 &&
+        data.mission is string && data.mission.size() <= 3000 &&
+        data.vision is string && data.vision.size() <= 3000 &&
+        data.facilities is list && data.facilities.size() <= 30 &&
+        (data.facilities.size() == 0 || data.facilities[0] is string) &&
+        data.contactPhone is string && data.contactPhone.size() <= 40 &&
+        data.contactEmail is string && data.contactEmail.size() <= 200 &&
+        data.whatsappNumber is string && data.whatsappNumber.size() <= 40 &&
+        data.address is string && data.address.size() <= 400 &&
+        isOptionalString(data, 'logoUrl', 700000);
+    }
+
+    // ---------------------------------------------------------
+    // Admins (RBAC Registry)
+    // ---------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(adminId) && isValidAdmin(incoming(), adminId) && isAdmin();
+      allow update: if isValidId(adminId) && isValidAdmin(incoming(), adminId) && isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Notices (Public read for published only; Admin full CRUD)
+    // ---------------------------------------------------------
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(noticeId) && isValidNotice(incoming(), noticeId) && isAdmin();
+      allow update: if isValidId(noticeId) && isValidNotice(incoming(), noticeId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'date', 'time', 'isPinned', 'image', 'published']);
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Class Routines (Public schedule; Admin full CRUD)
+    // ---------------------------------------------------------
+    match /class_routines/{routineId} {
+      allow get: if isValidId(routineId);
+      allow list: if true;
+      allow create: if isValidId(routineId) && isValidClassRoutine(incoming(), routineId) && isAdmin();
+      allow update: if isValidId(routineId) && isValidClassRoutine(incoming(), routineId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'className', 'subject', 'teacherName', 'time', 'room', 'day',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'isFullRoutine', 'note', 'uploadedAt'
+        ]);
+      allow delete: if isValidId(routineId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Exam Routines (Public schedule; Admin full CRUD)
+    // ---------------------------------------------------------
+    match /exam_routines/{routineId} {
+      allow get: if isValidId(routineId);
+      allow list: if true;
+      allow create: if isValidId(routineId) && isValidExamRoutine(incoming(), routineId) && isAdmin();
+      allow update: if isValidId(routineId) && isValidExamRoutine(incoming(), routineId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'className', 'subject', 'date', 'day', 'time', 'room',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'isFullRoutine', 'examTitle', 'note', 'uploadedAt'
+        ]);
+      allow delete: if isValidId(routineId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Admissions (PII Isolated: Public create pending; Admin read/manage)
+    // ---------------------------------------------------------
+    match /admissions/{applicationId} {
+      allow get: if isValidId(applicationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(applicationId) && isValidAdmission(incoming(), applicationId) && incoming().status == 'pending';
+      allow update: if isValidId(applicationId) && isValidAdmission(incoming(), applicationId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().submittedAt == existing().submittedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Banners (Public homepage slides; Admin full CRUD)
+    // ---------------------------------------------------------
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create: if isValidId(bannerId) && isValidBanner(incoming(), bannerId) && isAdmin();
+      allow update: if isValidId(bannerId) && isValidBanner(incoming(), bannerId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'title', 'subtitle', 'sortOrder']);
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    function isValidResult(data, docId) {
+      return data.keys().hasAll([
+          'id', 'entryMode', 'examName', 'year', 'className',
+          'studentName', 'subjects', 'status', 'published', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'entryMode', 'examName', 'year', 'className', 'section',
+          'studentId', 'studentName', 'guardianName', 'subjects', 'customFields',
+          'totalMarks', 'totalFullMarks', 'gpa', 'overallGrade', 'meritPosition',
+          'status', 'remarks', 'published',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.entryMode in ['marksheet', 'file'] &&
+        data.examName is string && data.examName.size() > 0 && data.examName.size() <= 200 &&
+        data.year is string && data.year.size() > 0 && data.year.size() <= 20 &&
+        data.className is string && data.className.size() > 0 && data.className.size() <= 64 &&
+        isOptionalString(data, 'section', 40) &&
+        isOptionalString(data, 'studentId', 64) &&
+        data.studentName is string && data.studentName.size() > 0 && data.studentName.size() <= 200 &&
+        isOptionalString(data, 'guardianName', 160) &&
+        data.subjects is list && data.subjects.size() <= 25 &&
+        (data.subjects.size() == 0 || data.subjects[0] is map) &&
+        (!('customFields' in data) || (data.customFields is list && data.customFields.size() <= 10 && (data.customFields.size() == 0 || data.customFields[0] is map))) &&
+        isOptionalString(data, 'totalMarks', 40) &&
+        isOptionalString(data, 'totalFullMarks', 40) &&
+        isOptionalString(data, 'gpa', 24) &&
+        isOptionalString(data, 'overallGrade', 40) &&
+        isOptionalString(data, 'meritPosition', 64) &&
+        data.status in ['passed', 'failed', 'withheld', 'published'] &&
+        isOptionalString(data, 'remarks', 1500) &&
+        data.published is bool &&
+        isOptionalString(data, 'attachmentUrl', 750000) &&
+        isOptionalString(data, 'attachmentName', 255) &&
+        isOptionalString(data, 'attachmentType', 32) &&
+        data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    // ---------------------------------------------------------
+    // School Info (Singleton public info at 'main'; Admin write)
+    // ---------------------------------------------------------
+    match /school_info/{infoId} {
+      allow get: if isValidId(infoId) && infoId == 'main';
+      allow list: if false;
+      allow create: if isValidId(infoId) && infoId == 'main' && isValidSchoolInfo(incoming()) && isAdmin();
+      allow update: if isValidId(infoId) && infoId == 'main' && isValidSchoolInfo(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'about', 'history', 'mission', 'vision', 'facilities',
+          'contactPhone', 'contactEmail', 'whatsappNumber', 'address', 'logoUrl'
+        ]);
+      allow delete: if isValidId(infoId) && infoId == 'main' && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Exam Results (Published read publicly; Admin full CRUD)
+    // ---------------------------------------------------------
+    match /results/{resultId} {
+      allow get: if isValidId(resultId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(resultId) && isValidResult(incoming(), resultId) && isAdmin();
+      allow update: if isValidId(resultId) && isValidResult(incoming(), resultId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'entryMode', 'examName', 'year', 'className', 'section',
+          'studentId', 'studentName', 'guardianName', 'subjects', 'customFields',
+          'totalMarks', 'totalFullMarks', 'gpa', 'overallGrade', 'meritPosition',
+          'status', 'remarks', 'published',
+          'attachmentUrl', 'attachmentName', 'attachmentType', 'updatedAt'
+        ]);
+      allow delete: if isValidId(resultId) && isAdmin();
+    }
+  }
+}

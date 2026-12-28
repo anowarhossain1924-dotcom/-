@@ -96,3 +96,42 @@ export interface ChatMessage {
 export type StudyGrade = 'প্লে' | 'নার্সারি' | 'কেজি' | '১ম শ্রেণি' | '২য় শ্রেণি' | '৩য় শ্রেণি' | '৪র্থ শ্রেণি' | '৫ম শ্রেণি';
 
 export type StudySubject = 'বাংলা' | 'ইংরেজি (English)' | 'প্রাথমিক গণিত' | 'প্রাথমিক বিজ্ঞান' | 'বাংলাদেশ ও বিশ্বপরিচয়' | 'ইসলাম ও নৈতিক শিক্ষা' | 'সাধারণ জ্ঞান ও কুইজ' | 'দৈনিক পড়ার রুটিন ও টিপস';
+
+export interface ResultSubjectEntry {
+  subjectName: string;
+  marks: string;
+  fullMarks?: string;
+  grade?: string;
+  remark?: string;
+}
+
+export interface ResultCustomField {
+  label: string;
+  value: string;
+}
+
+export interface ExamResult {
+  id: string;
+  entryMode: 'marksheet' | 'file';
+  examName: string;
+  year: string;
+  className: string;
+  section?: string;
+  studentId?: string;
+  studentName: string;
+  guardianName?: string;
+  subjects: ResultSubjectEntry[];
+  customFields?: ResultCustomField[];
+  totalMarks?: string;
+  totalFullMarks?: string;
+  gpa?: string;
+  overallGrade?: string;
+  meritPosition?: string;
+  status: 'passed' | 'failed' | 'withheld' | 'published';
+  remarks?: string;
+  published: boolean;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentType?: string;
+  updatedAt: string;
+}

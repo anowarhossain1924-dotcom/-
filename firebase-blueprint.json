@@ -1,0 +1,543 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "School notice board announcement.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "time": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 700000
+        },
+        "published": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "title", "content", "date", "time", "isPinned", "published"]
+    },
+    "ClassRoutine": {
+      "title": "ClassRoutine",
+      "description": "Daily or full uploaded class routine entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "day": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 750000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isFullRoutine": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "uploadedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "className", "subject", "teacherName", "time", "room", "day"]
+    },
+    "ExamRoutine": {
+      "title": "ExamRoutine",
+      "description": "Exam schedule or full uploaded exam routine entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "day": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 750000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isFullRoutine": {
+          "type": "boolean"
+        },
+        "examTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "uploadedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "className", "subject", "date", "day", "time", "room"]
+    },
+    "AdmissionApplication": {
+      "title": "AdmissionApplication",
+      "description": "Student admission application containing PII; readable and manageable only by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentNameBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "studentNameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "gender": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "classApplied": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "prevSchool": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bloodGroup": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "guardianName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "guardianRelation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "guardianNID": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "guardianOccupation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "presentAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "permanentAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "submittedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        }
+      },
+      "required": [
+        "id",
+        "studentNameBn",
+        "studentNameEn",
+        "dateOfBirth",
+        "gender",
+        "classApplied",
+        "guardianName",
+        "guardianRelation",
+        "guardianNID",
+        "phoneNumber",
+        "presentAddress",
+        "permanentAddress",
+        "submittedAt",
+        "status"
+      ]
+    },
+    "BannerSlide": {
+      "title": "BannerSlide",
+      "description": "Homepage hero slider banner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 750000
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sortOrder": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "imageUrl", "title", "subtitle"]
+    },
+    "SchoolInfo": {
+      "title": "SchoolInfo",
+      "description": "Singleton school profile and contact settings document.",
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "history": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "mission": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "vision": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "facilities": {
+          "type": "array"
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 700000
+        }
+      },
+      "required": [
+        "about",
+        "history",
+        "mission",
+        "vision",
+        "facilities",
+        "contactPhone",
+        "contactEmail",
+        "whatsappNumber",
+        "address"
+      ]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Customizable student exam marksheet or uploaded class result sheet.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entryMode": {
+          "type": "string",
+          "enum": ["marksheet", "file"]
+        },
+        "examName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "guardianName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subjects": {
+          "type": "array"
+        },
+        "customFields": {
+          "type": "array"
+        },
+        "totalMarks": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "totalFullMarks": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "gpa": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "overallGrade": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "meritPosition": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["passed", "failed", "withheld", "published"]
+        },
+        "remarks": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 750000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "entryMode",
+        "examName",
+        "year",
+        "className",
+        "studentName",
+        "subjects",
+        "status",
+        "published",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Authorized admin UID records."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Public school notices (published == true) and admin drafts."
+    },
+    "/class_routines/{routineId}": {
+      "schema": { "$ref": "#/entities/ClassRoutine" },
+      "description": "Class routines visible to students and parents."
+    },
+    "/exam_routines/{routineId}": {
+      "schema": { "$ref": "#/entities/ExamRoutine" },
+      "description": "Exam routines visible to students and parents."
+    },
+    "/admissions/{applicationId}": {
+      "schema": { "$ref": "#/entities/AdmissionApplication" },
+      "description": "Submitted student admission applications (PII isolated to admins)."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/BannerSlide" },
+      "description": "Homepage hero banner slides."
+    },
+    "/school_info/{infoId}": {
+      "schema": { "$ref": "#/entities/SchoolInfo" },
+      "description": "Singleton school info document at id 'main'."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Published exam results (public read) and admin drafts (admin only)."
+    }
+  }
+}

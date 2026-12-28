@@ -44,6 +44,7 @@ export default function Header({
     { id: 'notice-board', label: 'নোটিশ বোর্ড' },
     { id: 'admission', label: 'ভর্তির আবেদন' },
     { id: 'routines', label: 'রুটিন সমূহ' },
+    { id: 'results', label: 'ফলাফল' },
     { id: 'study-help', label: 'পড়াশোনায় সহায়তা' },
     { id: 'school-info', label: 'স্কুল পরিচিতি' },
     { id: 'contact', label: 'যোগাযোগ' },
@@ -115,6 +116,7 @@ export default function Header({
     ? navItems.filter(item => 
         item.label.toLowerCase().includes(query) ||
         (item.id === 'admission' && ('ভর্তি আবেদন ফরম ফি টাকা প্লে নার্সারি প্রাইমারি হাইস্কুল').includes(query)) ||
+        (item.id === 'results' && ('ফলাফল রেজাল্ট মার্কশিট নম্বর গ্রেড জিপিএ result marksheet gpa exam').includes(query)) ||
         (item.id === 'study-help' && ('পড়া পড়াশোনা টিউটর হোমওয়ার্ক গৃহশিক্ষক অংক গণিত ইংরেজি বাংলা সাহায্য চ্যাটবট এআই ai study tutor').includes(query)) ||
         (item.id === 'school-info' && ('ইতিহাস মিশন ভিশন কানন শিক্ষক বর্ণনা পরিচালনা তথ্য').includes(query)) ||
         (item.id === 'contact' && ('যোগাযোগ ঠিকানা ফোন ইমেইল মানচিত্র লোকেশন').includes(query))

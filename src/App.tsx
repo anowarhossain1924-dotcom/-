@@ -12,6 +12,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { useDynamicAppIcon } from './hooks/useDynamicAppIcon';
 import StudyChatbot from './components/StudyChatbot';
 import StudyFloatingWidget from './components/StudyFloatingWidget';
+import Results from './components/Results';
 
 import { 
   Notice, 
@@ -19,7 +20,8 @@ import {
   ExamRoutineItem, 
   AdmissionApplication, 
   BannerSlide, 
-  SchoolInfo 
+  SchoolInfo,
+  ExamResult
 } from './types';
 
 import { 
@@ -31,6 +33,8 @@ import {
   DEFAULT_SCHOOL_INFO 
 } from './lib/initialData';
 
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth, checkIsAdminUser } from './lib/firebase';
 import { 
   subscribeNotices, 
   subscribeClassRoutines, 
@@ -38,8 +42,9 @@ import {
   subscribeApplications, 
   subscribeBanners, 
   subscribeSchoolInfo, 
-  saveApplicationToSupabase 
-} from './lib/supabase';
+  subscribeResults,
+  createApplicationInDb 
+} from './lib/firestoreDb';
 
 import { 
   GraduationCap, 
@@ -51,13 +56,16 @@ import {
   MapPin, 
   MessageSquare,
   Bot,
-  Sparkles
+  Sparkles,
+  Award
 } from 'lucide-react';
 
 const CLASSES = ['Play', 'Nursery', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'];
 
 export default function App() {
   const [currentView, setView] = useState<string>('home');
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
 
   // --- THEME STATE (LIGHT / DARK MODE) ---
@@ -86,28 +94,55 @@ export default function App() {
   const [applications, setApplications] = useState<AdmissionApplication[]>(DEFAULT_APPLICATIONS);
   const [banners, setBanners] = useState<BannerSlide[]>(DEFAULT_BANNERS);
   const [schoolInfo, setSchoolInfo] = useState<SchoolInfo>(DEFAULT_SCHOOL_INFO);
+  const [results, setResults] = useState<ExamResult[]>([]);
 
   // Dynamically synchronize app icon and PWA install manifest with whichever logo the admin provides
   useDynamicAppIcon(schoolInfo.logoUrl);
 
-  // Subscribe to Firestore database for real-time live sync across devices
+  // Track Firebase Auth readiness & admin verification
   useEffect(() => {
-    const unsubNotices = subscribeNotices(setNotices, DEFAULT_NOTICES);
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (user) {
+        const isAdmin = await checkIsAdminUser(user);
+        setIsAdminLoggedIn(isAdmin);
+      } else {
+        setIsAdminLoggedIn(false);
+      }
+      setAuthReady(true);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  // Subscribe to public Firestore collections for real-time live sync
+  useEffect(() => {
+    if (!authReady) return;
+    const unsubNotices = subscribeNotices(setNotices, DEFAULT_NOTICES, isAdminLoggedIn);
     const unsubClassRoutines = subscribeClassRoutines(setClassRoutines, DEFAULT_CLASS_ROUTINES);
     const unsubExamRoutines = subscribeExamRoutines(setExamRoutines, DEFAULT_EXAM_ROUTINES);
-    const unsubApps = subscribeApplications(setApplications, DEFAULT_APPLICATIONS);
     const unsubBanners = subscribeBanners(setBanners);
     const unsubSchoolInfo = subscribeSchoolInfo(setSchoolInfo, DEFAULT_SCHOOL_INFO);
+    const unsubResults = subscribeResults(setResults, isAdminLoggedIn);
 
     return () => {
       unsubNotices();
       unsubClassRoutines();
       unsubExamRoutines();
-      unsubApps();
       unsubBanners();
       unsubSchoolInfo();
+      unsubResults();
     };
-  }, []);
+  }, [authReady, isAdminLoggedIn]);
+
+  // Gate PII-sensitive admissions listener strictly on verified admin auth
+  useEffect(() => {
+    if (!authReady || !isAdminLoggedIn) {
+      setApplications([]);
+      return;
+    }
+    const unsubApps = subscribeApplications(setApplications);
+    return () => unsubApps();
+  }, [authReady, isAdminLoggedIn]);
 
 
   // --- HANDLERS ---
@@ -118,8 +153,12 @@ export default function App() {
       submittedAt: new Date().toLocaleString('bn-BD', { hour12: true }),
       status: 'pending'
     };
-    setApplications(prev => [newApplication, ...prev]);
-    saveApplicationToSupabase(newApplication);
+    if (isAdminLoggedIn) {
+      setApplications(prev => [newApplication, ...prev]);
+    }
+    createApplicationInDb(newApplication).catch(err => {
+      console.error('Failed to submit admission application:', err);
+    });
   };
 
   const navigateToAdmin = () => {
@@ -177,7 +216,7 @@ export default function App() {
                 <div className="w-16 h-1 bg-amber-500 mx-auto mt-3 rounded-full"></div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-5">
                 
                 {/* Feature 1: Admission */}
                 <div 
@@ -268,6 +307,23 @@ export default function App() {
                   <span className="inline-block text-xs font-bold text-blue-900 dark:text-amber-400 group-hover:underline">পরিচিতি দেখুন →</span>
                 </div>
 
+                {/* Feature 6: Results */}
+                <div 
+                  onClick={() => setView('results')}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-amber-400 dark:hover:border-amber-400 transition-all cursor-pointer text-center space-y-3 group"
+                >
+                  <div className="mx-auto w-12 h-12 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded-2xl flex items-center justify-center group-hover:bg-amber-500 group-hover:text-blue-950 transition-colors duration-300">
+                    <Award size={24} />
+                  </div>
+                  <div>
+                    <h4 className="text-base font-bold text-blue-950 dark:text-white">পরীক্ষার ফলাফল</h4>
+                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      রোল বা নাম দিয়ে ফলাফল ও মার্কশিট দেখুন।
+                    </p>
+                  </div>
+                  <span className="inline-block text-xs font-bold text-blue-900 dark:text-amber-400 group-hover:underline">ফলাফল দেখুন →</span>
+                </div>
+
               </div>
             </section>
 
@@ -356,6 +412,15 @@ export default function App() {
           />
         )}
 
+        {/* Exam Results View */}
+        {currentView === 'results' && (
+          <Results
+            results={results}
+            classes={CLASSES}
+            schoolInfo={schoolInfo}
+          />
+        )}
+
         {/* Study Help / AI Tutor View */}
         {currentView === 'study-help' && (
           <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in">
@@ -394,9 +459,12 @@ export default function App() {
             applications={applications} setApplications={setApplications}
             banners={banners} setBanners={setBanners}
             schoolInfo={schoolInfo} setSchoolInfo={setSchoolInfo}
+            results={results} setResults={setResults}
             classes={CLASSES}
             isLoggedIn={isAdminLoggedIn}
             setIsLoggedIn={setIsAdminLoggedIn}
+            authUser={authUser}
+            authReady={authReady}
           />
         )}
       </main>

@@ -5,7 +5,8 @@ import {
   ExamRoutineItem, 
   AdmissionApplication, 
   BannerSlide, 
-  SchoolInfo 
+  SchoolInfo,
+  ExamResult
 } from '../types';
 import { 
   Lock, 
@@ -39,24 +40,28 @@ import {
   Calendar,
   Smartphone,
   Globe,
-  Laptop
+  Laptop,
+  Award
 } from 'lucide-react';
 import Logo from './Logo';
+import AdminResultsManager from './AdminResultsManager';
+import { signInWithPopup, signOut, User } from 'firebase/auth';
+import { auth, checkIsAdminUser, googleProvider } from '../lib/firebase';
 import { 
-  saveNoticeToSupabase, 
-  deleteNoticeFromSupabase, 
-  saveClassRoutineToSupabase, 
-  deleteClassRoutineFromSupabase, 
-  saveExamRoutineToSupabase, 
-  deleteExamRoutineFromSupabase, 
-  saveApplicationToSupabase, 
-  deleteApplicationFromSupabase, 
-  saveBannerToSupabase, 
-  deleteBannerFromSupabase, 
-  saveSchoolInfoToSupabase,
-  uploadImageToSupabaseStorage,
-  uploadFileToSupabaseStorage
-} from '../lib/supabase';
+  saveNoticeToDb, 
+  deleteNoticeFromDb, 
+  saveClassRoutineToDb, 
+  deleteClassRoutineFromDb, 
+  saveExamRoutineToDb, 
+  deleteExamRoutineFromDb, 
+  updateApplicationStatusInDb, 
+  deleteApplicationFromDb, 
+  saveBannerToDb, 
+  deleteBannerFromDb, 
+  saveSchoolInfoToDb,
+  uploadImageToFirestoreAsset,
+  uploadFileToFirestoreAsset
+} from '../lib/firestoreDb';
 
 interface AdminPanelProps {
   notices: Notice[];
@@ -71,10 +76,14 @@ interface AdminPanelProps {
   setBanners: React.Dispatch<React.SetStateAction<BannerSlide[]>>;
   schoolInfo: SchoolInfo;
   setSchoolInfo: React.Dispatch<React.SetStateAction<SchoolInfo>>;
+  results: ExamResult[];
+  setResults: React.Dispatch<React.SetStateAction<ExamResult[]>>;
   classes: string[];
   
   isLoggedIn: boolean;
   setIsLoggedIn: (login: boolean) => void;
+  authUser?: User | null;
+  authReady?: boolean;
 }
 
 export default function AdminPanel({
@@ -84,17 +93,19 @@ export default function AdminPanel({
   applications, setApplications,
   banners, setBanners,
   schoolInfo, setSchoolInfo,
+  results, setResults,
   classes,
-  isLoggedIn, setIsLoggedIn
+  isLoggedIn, setIsLoggedIn,
+  authUser,
+  authReady = true
 }: AdminPanelProps) {
 
-  // Login credentials
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  // Auth login state
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
 
   // Tab management
-  const [activeTab, setActiveTab] = useState<'notices' | 'applications' | 'routines' | 'banners' | 'settings'>('notices');
+  const [activeTab, setActiveTab] = useState<'notices' | 'applications' | 'routines' | 'results' | 'banners' | 'settings'>('notices');
 
   // Form states
   const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
@@ -174,20 +185,32 @@ export default function AdminPanel({
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (username === 'Mustakimbillah1757' && password === '191491') {
-      setIsLoggedIn(true);
-      setLoginError('');
-    } else {
-      setLoginError('ভুল ইউজারনেম অথবা পাসওয়ার্ড! আবার চেষ্টা করুন।');
+  const handleGoogleLogin = async () => {
+    setIsLoggingIn(true);
+    setLoginError('');
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const isAdmin = await checkIsAdminUser(result.user);
+      if (isAdmin) {
+        setIsLoggedIn(true);
+      } else {
+        await signOut(auth);
+        setIsLoggedIn(false);
+        setLoginError('এই ইমেইল অ্যাকাউন্টটি অ্যাডমিন হিসেবে অনুমোদিত নয়। অনুগ্রহ করে অনুমোদিত অ্যাডমিন গুগল অ্যাকাউন্ট দিয়ে লগইন করুন।');
+      }
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        setLoginError('গুগল লগইন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।');
+      }
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await signOut(auth);
     setIsLoggedIn(false);
-    setUsername('');
-    setPassword('');
+    setLoginError('');
   };
 
   const handleExportSVG = () => {
@@ -354,7 +377,7 @@ export default function AdminPanel({
         published: noticeForm.published
       };
       setNotices(prev => prev.map(n => n.id === editingNotice.id ? updated : n));
-      saveNoticeToSupabase(updated);
+      saveNoticeToDb(updated).catch(console.error);
       setEditingNotice(null);
     } else {
       // Create new
@@ -369,7 +392,7 @@ export default function AdminPanel({
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
       };
       setNotices(prev => [newNotice, ...prev]);
-      saveNoticeToSupabase(newNotice);
+      saveNoticeToDb(newNotice).catch(console.error);
     }
     // Reset form
     setNoticeForm({ title: '', content: '', isPinned: false, image: '', published: true });
@@ -378,7 +401,7 @@ export default function AdminPanel({
   const handleNoticeImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const url = await uploadImageToSupabaseStorage(file, 'notices');
+      const url = await uploadImageToFirestoreAsset(file);
       setNoticeForm(prev => ({ ...prev, image: url }));
     }
   };
@@ -386,7 +409,7 @@ export default function AdminPanel({
   const deleteNotice = (id: string) => {
     if (confirm('আপনি কি এই নোটিশটি মুছে ফেলতে চান?')) {
       setNotices(prev => prev.filter(n => n.id !== id));
-      deleteNoticeFromSupabase(id);
+      deleteNoticeFromDb(id).catch(console.error);
     }
   };
 
@@ -395,7 +418,7 @@ export default function AdminPanel({
     if (noticeToToggle) {
       const updated = { ...noticeToToggle, isPinned: !noticeToToggle.isPinned };
       setNotices(prev => prev.map(n => n.id === id ? updated : n));
-      saveNoticeToSupabase(updated);
+      saveNoticeToDb(updated).catch(console.error);
     }
   };
 
@@ -405,7 +428,7 @@ export default function AdminPanel({
     if (appToUpdate) {
       const updated = { ...appToUpdate, status };
       setApplications(prev => prev.map(app => app.id === id ? updated : app));
-      saveApplicationToSupabase(updated);
+      updateApplicationStatusInDb(id, status).catch(console.error);
       if (viewingApp && viewingApp.id === id) {
         setViewingApp(updated);
       }
@@ -415,7 +438,7 @@ export default function AdminPanel({
   const deleteApplication = (id: string) => {
     if (confirm('আপনি কি এই আবেদনটি তালিকা থেকে মুছে ফেলতে চান?')) {
       setApplications(prev => prev.filter(app => app.id !== id));
-      deleteApplicationFromSupabase(id);
+      deleteApplicationFromDb(id).catch(console.error);
       if (viewingApp?.id === id) setViewingApp(null);
     }
   };
@@ -426,7 +449,7 @@ export default function AdminPanel({
     if (!file) return;
     setIsUploadingFullClassFile(true);
     try {
-      const res = await uploadFileToSupabaseStorage(file, 'class-routines');
+      const res = await uploadFileToFirestoreAsset(file);
       setFullClassRoutineForm(prev => ({
         ...prev,
         attachmentUrl: res.url,
@@ -463,7 +486,7 @@ export default function AdminPanel({
       uploadedAt: new Date().toISOString()
     };
     setClassRoutines(prev => [...prev, newItem]);
-    saveClassRoutineToSupabase(newItem);
+    saveClassRoutineToDb(newItem).catch(console.error);
     setFullClassRoutineForm(prev => ({
       ...prev,
       attachmentUrl: '',
@@ -478,7 +501,7 @@ export default function AdminPanel({
     if (!file) return;
     setIsUploadingFullExamFile(true);
     try {
-      const res = await uploadFileToSupabaseStorage(file, 'exam-routines');
+      const res = await uploadFileToFirestoreAsset(file);
       setFullExamRoutineForm(prev => ({
         ...prev,
         attachmentUrl: res.url,
@@ -517,7 +540,7 @@ export default function AdminPanel({
       uploadedAt: new Date().toISOString()
     };
     setExamRoutines(prev => [...prev, newItem]);
-    saveExamRoutineToSupabase(newItem);
+    saveExamRoutineToDb(newItem).catch(console.error);
     setFullExamRoutineForm(prev => ({
       ...prev,
       attachmentUrl: '',
@@ -533,7 +556,7 @@ export default function AdminPanel({
     if (!file) return;
     setIsUploadingClassFile(true);
     try {
-      const res = await uploadFileToSupabaseStorage(file, 'class-routines');
+      const res = await uploadFileToFirestoreAsset(file);
       setClassRoutineForm(prev => ({
         ...prev,
         attachmentUrl: res.url,
@@ -554,7 +577,7 @@ export default function AdminPanel({
     if (!file) return;
     setIsUploadingExamFile(true);
     try {
-      const res = await uploadFileToSupabaseStorage(file, 'exam-routines');
+      const res = await uploadFileToFirestoreAsset(file);
       setExamRoutineForm(prev => ({
         ...prev,
         attachmentUrl: res.url,
@@ -585,7 +608,7 @@ export default function AdminPanel({
       attachmentType: classRoutineForm.attachmentType || undefined
     };
     setClassRoutines(prev => [...prev, newItem]);
-    saveClassRoutineToSupabase(newItem);
+    saveClassRoutineToDb(newItem).catch(console.error);
     setClassRoutineForm(prev => ({ 
       ...prev, 
       subject: '', 
@@ -600,7 +623,7 @@ export default function AdminPanel({
 
   const deleteClassRoutine = (id: string) => {
     setClassRoutines(prev => prev.filter(r => r.id !== id));
-    deleteClassRoutineFromSupabase(id);
+    deleteClassRoutineFromDb(id).catch(console.error);
   };
 
   const addExamRoutine = (e: React.FormEvent) => {
@@ -618,7 +641,7 @@ export default function AdminPanel({
       attachmentType: examRoutineForm.attachmentType || undefined
     };
     setExamRoutines(prev => [...prev, newItem]);
-    saveExamRoutineToSupabase(newItem);
+    saveExamRoutineToDb(newItem).catch(console.error);
     setExamRoutineForm(prev => ({ 
       ...prev, 
       subject: '', 
@@ -634,7 +657,7 @@ export default function AdminPanel({
 
   const deleteExamRoutine = (id: string) => {
     setExamRoutines(prev => prev.filter(r => r.id !== id));
-    deleteExamRoutineFromSupabase(id);
+    deleteExamRoutineFromDb(id).catch(console.error);
   };
 
   // ----- SETTINGS / GENERAL ACTIONS -----
@@ -648,7 +671,7 @@ export default function AdminPanel({
     if (e) e.preventDefault();
     setIsSavingSettings(true);
     try {
-      await saveSchoolInfoToSupabase(schoolInfo);
+      await saveSchoolInfoToDb(schoolInfo);
       setSaveSuccessMsg('সকল কাস্টমাইজেশন ও সেটিংস তথ্য সফলভাবে সেভ করা হয়েছে!');
       setTimeout(() => {
         setSaveSuccessMsg('');
@@ -667,14 +690,14 @@ export default function AdminPanel({
       const updated = { ...bannerToUpdate, [field]: value };
       const index = banners.findIndex(b => b.id === id);
       setBanners(prev => prev.map(b => b.id === id ? updated : b));
-      saveBannerToSupabase(updated, index);
+      saveBannerToDb(updated, index).catch(console.error);
     }
   };
 
   const handleNewBannerImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const url = await uploadImageToSupabaseStorage(file, 'banners');
+      const url = await uploadImageToFirestoreAsset(file);
       setNewBannerForm(prev => ({ ...prev, imageUrl: url }));
     }
   };
@@ -682,7 +705,7 @@ export default function AdminPanel({
   const handleSlideImageUpload = async (id: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const url = await uploadImageToSupabaseStorage(file, 'banners');
+      const url = await uploadImageToFirestoreAsset(file);
       handleBannerChange(id, 'imageUrl', url);
     }
   };
@@ -692,10 +715,10 @@ export default function AdminPanel({
     if (file) {
       setIsUploadingLogo(true);
       try {
-        const url = await uploadImageToSupabaseStorage(file, 'logo');
+        const url = await uploadImageToFirestoreAsset(file);
         const updatedInfo = { ...schoolInfo, logoUrl: url };
         setSchoolInfo(updatedInfo);
-        await saveSchoolInfoToSupabase(updatedInfo);
+        await saveSchoolInfoToDb(updatedInfo);
         setSaveSuccessMsg('লোগো সফলভাবে আপলোড হয়েছে এবং ওয়েবসাইট ও অ্যাপের আইকন হিসেবে সক্রিয় করা হয়েছে!');
         setTimeout(() => setSaveSuccessMsg(''), 4500);
       } catch (err) {
@@ -710,7 +733,7 @@ export default function AdminPanel({
     const cleanUrl = customUrl.trim();
     const updatedInfo = { ...schoolInfo, logoUrl: cleanUrl };
     setSchoolInfo(updatedInfo);
-    await saveSchoolInfoToSupabase(updatedInfo);
+    await saveSchoolInfoToDb(updatedInfo);
     setSaveSuccessMsg('লোগো ইউআরএল সফলভাবে সক্রিয় হয়েছে এবং অ্যাপ আইকনে যুক্ত করা হয়েছে!');
     setTimeout(() => setSaveSuccessMsg(''), 4500);
   };
@@ -718,7 +741,7 @@ export default function AdminPanel({
   const resetToDefaultLogo = async () => {
     const updatedInfo = { ...schoolInfo, logoUrl: '' };
     setSchoolInfo(updatedInfo);
-    await saveSchoolInfoToSupabase(updatedInfo);
+    await saveSchoolInfoToDb(updatedInfo);
     setSaveSuccessMsg('ডিফল্ট স্কুল লোগো ও অ্যাপ আইকন সফলভাবে ফিরিয়ে আনা হয়েছে!');
     setTimeout(() => setSaveSuccessMsg(''), 4500);
   };
@@ -736,14 +759,14 @@ export default function AdminPanel({
       imageUrl: newBannerForm.imageUrl
     };
     setBanners(prev => [...prev, newSlide]);
-    saveBannerToSupabase(newSlide, banners.length);
+    saveBannerToDb(newSlide, banners.length).catch(console.error);
     setNewBannerForm({ title: '', subtitle: '', imageUrl: '' });
   };
 
   const handleDeleteBanner = (id: string) => {
     if (confirm('আপনি কি এই স্লাইডার ব্যানারটি মুছে ফেলতে চান?')) {
       setBanners(prev => prev.filter(b => b.id !== id));
-      deleteBannerFromSupabase(id);
+      deleteBannerFromDb(id).catch(console.error);
     }
   };
 
@@ -760,7 +783,7 @@ export default function AdminPanel({
             <p className="text-xs text-blue-200 mt-1">সুরক্ষিত ব্যবস্থাপনার জন্য লগইন সম্পন্ন করুন</p>
           </div>
 
-          <form onSubmit={handleLogin} className="p-6 space-y-4">
+          <div className="p-6 space-y-5">
             {loginError && (
               <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg flex items-center space-x-2">
                 <AlertCircle size={16} className="shrink-0" />
@@ -768,41 +791,30 @@ export default function AdminPanel({
               </div>
             )}
 
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">ইউজারনেম (Username)</label>
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="ইউজারনেম লিখুন"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-              />
-            </div>
+            <p className="text-sm text-gray-600 text-center leading-relaxed">
+              সুরক্ষিত ডেটাবেস ব্যবস্থাপনার জন্য অনুমোদিত অ্যাডমিন গুগল অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
+            </p>
 
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">পাসওয়ার্ড (Password)</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="পাসওয়ার্ড লিখুন"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-              />
-            </div>
+            {authUser && !isLoggedIn && (
+              <div className="p-3 bg-amber-50 text-amber-800 text-xs rounded-lg text-center">
+                বর্তমানে লগইনকৃত: {authUser.email} (অনুমোদিত অ্যাডমিন নয়)
+              </div>
+            )}
 
             <button
-              type="submit"
-              className="w-full py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-lg text-sm transition-colors cursor-pointer shadow-sm"
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={!authReady || isLoggingIn}
+              className="w-full py-3 bg-blue-900 hover:bg-blue-800 disabled:opacity-60 text-white font-bold rounded-lg text-sm transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-2"
             >
-              প্রবেশ করুন (Login)
+              {isLoggingIn ? <Loader2 size={18} className="animate-spin" /> : <Lock size={16} />}
+              <span>{isLoggingIn ? 'সাইন ইন হচ্ছে...' : 'গুগল অ্যাকাউন্ট দিয়ে অ্যাডমিন লগইন'}</span>
             </button>
 
             <div className="pt-2 text-center text-xs text-gray-400 font-medium">
               সহায়তার জন্য মূল পরিচালনা পর্ষদের সাথে যোগাযোগ করুন।
             </div>
-          </form>
+          </div>
 
         </div>
       </div>
@@ -838,6 +850,7 @@ export default function AdminPanel({
           { id: 'notices', label: 'নোটিশ ব্যবস্থাপনা', icon: <Bell size={16} /> },
           { id: 'applications', label: 'ভর্তির আবেদনসমূহ', icon: <Users size={16} /> },
           { id: 'routines', label: 'রুটিন সময়সূচী', icon: <FileSpreadsheet size={16} /> },
+          { id: 'results', label: 'ফলাফল ব্যবস্থাপনা', icon: <Award size={16} /> },
           { id: 'banners', label: 'স্লাইডার ব্যানার', icon: <Image size={16} /> },
           { id: 'settings', label: 'সেটিংস ও ঠিকানা', icon: <Settings size={16} /> },
         ].map((tab) => (
@@ -2536,6 +2549,15 @@ export default function AdminPanel({
             </button>
           </div>
         </div>
+      )}
+
+      {/* -------------------- TAB: RESULTS -------------------- */}
+      {activeTab === 'results' && (
+        <AdminResultsManager
+          results={results}
+          setResults={setResults}
+          classes={classes}
+        />
       )}
 
     </div>
