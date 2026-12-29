@@ -298,7 +298,7 @@ export default function Results({ results, classes, schoolInfo }: ResultsProps) 
             {/* School Header */}
             <div className="text-center border-b-2 border-blue-900/20 dark:border-slate-700 pb-5 space-y-2">
               <div className="flex justify-center">
-                <Logo size={64} logoUrl={schoolInfo.logoUrl || '/icon.svg'} />
+                <Logo size={64} logoUrl={schoolInfo.logoUrl} />
               </div>
               <h3 className="text-2xl sm:text-3xl font-black text-blue-950 dark:text-white">
                 আদর্শ শিশু কানন স্কুল

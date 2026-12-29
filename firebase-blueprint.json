@@ -504,6 +504,111 @@
         "published",
         "updatedAt"
       ]
+    },
+    "LeaveApplication": {
+      "title": "LeaveApplication",
+      "description": "Online leave request submitted by student, parent, or staff; PII isolated to admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "applicantType": {
+          "type": "string",
+          "enum": ["student", "staff"]
+        },
+        "applicantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "className": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "rollOrId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "guardianName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "leaveType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "totalDays": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 750000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "submittedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "applicantType",
+        "applicantName",
+        "phoneNumber",
+        "leaveType",
+        "startDate",
+        "endDate",
+        "totalDays",
+        "reason",
+        "status",
+        "submittedAt"
+      ]
     }
   },
   "firestore": {
@@ -538,6 +643,10 @@
     "/results/{resultId}": {
       "schema": { "$ref": "#/entities/ExamResult" },
       "description": "Published exam results (public read) and admin drafts (admin only)."
+    },
+    "/leave_applications/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveApplication" },
+      "description": "Online leave applications (PII isolated to admins)."
     }
   }
 }

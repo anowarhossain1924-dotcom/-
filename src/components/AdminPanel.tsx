@@ -6,7 +6,8 @@ import {
   AdmissionApplication, 
   BannerSlide, 
   SchoolInfo,
-  ExamResult
+  ExamResult,
+  LeaveApplication
 } from '../types';
 import { 
   Lock, 
@@ -41,10 +42,12 @@ import {
   Smartphone,
   Globe,
   Laptop,
-  Award
+  Award,
+  FileSignature
 } from 'lucide-react';
 import Logo from './Logo';
 import AdminResultsManager from './AdminResultsManager';
+import AdminLeaveManager from './AdminLeaveManager';
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import { auth, checkIsAdminUser, googleProvider } from '../lib/firebase';
 import { 
@@ -78,6 +81,8 @@ interface AdminPanelProps {
   setSchoolInfo: React.Dispatch<React.SetStateAction<SchoolInfo>>;
   results: ExamResult[];
   setResults: React.Dispatch<React.SetStateAction<ExamResult[]>>;
+  leaveApplications: LeaveApplication[];
+  setLeaveApplications: React.Dispatch<React.SetStateAction<LeaveApplication[]>>;
   classes: string[];
   
   isLoggedIn: boolean;
@@ -94,6 +99,7 @@ export default function AdminPanel({
   banners, setBanners,
   schoolInfo, setSchoolInfo,
   results, setResults,
+  leaveApplications, setLeaveApplications,
   classes,
   isLoggedIn, setIsLoggedIn,
   authUser,
@@ -105,7 +111,7 @@ export default function AdminPanel({
   const [loginError, setLoginError] = useState('');
 
   // Tab management
-  const [activeTab, setActiveTab] = useState<'notices' | 'applications' | 'routines' | 'results' | 'banners' | 'settings'>('notices');
+  const [activeTab, setActiveTab] = useState<'notices' | 'applications' | 'leaves' | 'routines' | 'results' | 'banners' | 'settings'>('notices');
 
   // Form states
   const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
@@ -849,6 +855,7 @@ export default function AdminPanel({
         {[
           { id: 'notices', label: 'নোটিশ ব্যবস্থাপনা', icon: <Bell size={16} /> },
           { id: 'applications', label: 'ভর্তির আবেদনসমূহ', icon: <Users size={16} /> },
+          { id: 'leaves', label: 'ছুটির আবেদন', icon: <FileSignature size={16} /> },
           { id: 'routines', label: 'রুটিন সময়সূচী', icon: <FileSpreadsheet size={16} /> },
           { id: 'results', label: 'ফলাফল ব্যবস্থাপনা', icon: <Award size={16} /> },
           { id: 'banners', label: 'স্লাইডার ব্যানার', icon: <Image size={16} /> },
@@ -2302,12 +2309,7 @@ export default function AdminPanel({
                     <span className="text-[10px] font-bold text-gray-500 uppercase mb-2">২. ব্রাউজার ট্যাব</span>
                     <div className="w-full bg-slate-100 rounded-lg p-1.5 border border-slate-300/80 my-auto shadow-inner">
                       <div className="bg-white rounded px-2 py-1 flex items-center space-x-1.5 shadow-xs max-w-[130px] mx-auto overflow-hidden">
-                        <img 
-                          src={schoolInfo.logoUrl && schoolInfo.logoUrl.trim() !== '' ? schoolInfo.logoUrl : '/icon.svg'} 
-                          alt="tab-icon" 
-                          className="w-4 h-4 rounded-full shrink-0 object-contain"
-                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/icon.svg'; }}
-                        />
+                        <Logo size={16} logoUrl={schoolInfo.logoUrl} />
                         <span className="text-[9px] font-bold text-slate-800 truncate">আদর্শ শিশু কানন</span>
                       </div>
                     </div>
@@ -2319,12 +2321,7 @@ export default function AdminPanel({
                     <span className="text-[10px] font-bold text-blue-800 uppercase mb-2">৩. অ্যান্ড্রয়েড অ্যাপ</span>
                     <div className="my-auto flex flex-col items-center">
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-b from-blue-900 to-blue-950 p-1.5 shadow-md border-2 border-amber-400 flex items-center justify-center transform hover:scale-105 transition-transform">
-                        <img 
-                          src={schoolInfo.logoUrl && schoolInfo.logoUrl.trim() !== '' ? schoolInfo.logoUrl : '/icon.svg'} 
-                          alt="app-icon" 
-                          className="w-full h-full object-contain rounded-xl"
-                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/icon.svg'; }}
-                        />
+                        <Logo size={42} logoUrl={schoolInfo.logoUrl} />
                       </div>
                       <span className="text-[10px] font-extrabold text-blue-950 mt-1.5 leading-tight">আদর্শ শিশু কানন...</span>
                     </div>
@@ -2336,12 +2333,7 @@ export default function AdminPanel({
                     <span className="text-[10px] font-bold text-gray-500 uppercase mb-2">৪. ডেস্কটপ টাস্কবার</span>
                     <div className="w-full bg-slate-900 rounded-lg p-2 flex items-center justify-center gap-2 my-auto shadow-inner">
                       <div className="w-8 h-8 rounded-lg bg-blue-800/80 p-1 flex items-center justify-center border border-amber-400/80">
-                        <img 
-                          src={schoolInfo.logoUrl && schoolInfo.logoUrl.trim() !== '' ? schoolInfo.logoUrl : '/icon.svg'} 
-                          alt="desktop-icon" 
-                          className="w-full h-full object-contain rounded"
-                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/icon.svg'; }}
-                        />
+                        <Logo size={24} logoUrl={schoolInfo.logoUrl} />
                       </div>
                       <span className="text-[9px] font-bold text-white truncate hidden sm:inline">আদর্শ শিশু কানন</span>
                     </div>
@@ -2557,6 +2549,14 @@ export default function AdminPanel({
           results={results}
           setResults={setResults}
           classes={classes}
+        />
+      )}
+
+      {/* -------------------- TAB: LEAVE APPLICATIONS -------------------- */}
+      {activeTab === 'leaves' && (
+        <AdminLeaveManager
+          leaveApplications={leaveApplications}
+          setLeaveApplications={setLeaveApplications}
         />
       )}
 

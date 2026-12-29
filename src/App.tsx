@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import NoticeBoard from './components/NoticeBoard';
@@ -10,9 +10,12 @@ import Footer from './components/Footer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useDynamicAppIcon } from './hooks/useDynamicAppIcon';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import StudyChatbot from './components/StudyChatbot';
 import StudyFloatingWidget from './components/StudyFloatingWidget';
 import Results from './components/Results';
+import LoadingScreen from './components/LoadingScreen';
+import ToolsHub, { ToolsTab } from './components/ToolsHub';
 
 import { 
   Notice, 
@@ -21,25 +24,21 @@ import {
   AdmissionApplication, 
   BannerSlide, 
   SchoolInfo,
-  ExamResult
+  ExamResult,
+  LeaveApplication
 } from './types';
 
-import { 
-  DEFAULT_NOTICES, 
-  DEFAULT_CLASS_ROUTINES, 
-  DEFAULT_EXAM_ROUTINES, 
-  DEFAULT_APPLICATIONS, 
-  DEFAULT_BANNERS, 
-  DEFAULT_SCHOOL_INFO 
-} from './lib/initialData';
+import { DEFAULT_SCHOOL_INFO } from './lib/initialData';
 
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, checkIsAdminUser } from './lib/firebase';
 import { 
+  getInitialCachedState,
   subscribeNotices, 
   subscribeClassRoutines, 
   subscribeExamRoutines, 
   subscribeApplications, 
+  subscribeLeaveApplications,
   subscribeBanners, 
   subscribeSchoolInfo, 
   subscribeResults,
@@ -57,13 +56,51 @@ import {
   MessageSquare,
   Bot,
   Sparkles,
-  Award
+  Award,
+  Calculator,
+  FileSignature,
+  Headphones,
+  Wrench
 } from 'lucide-react';
 
 const CLASSES = ['Play', 'Nursery', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'];
+const VALID_VIEWS = new Set([
+  'home',
+  'notice-board',
+  'admission',
+  'routines',
+  'results',
+  'tools',
+  'study-help',
+  'school-info',
+  'contact',
+  'admin',
+]);
+const VALID_TOOLS_TABS = new Set<ToolsTab>(['gpa', 'leave', 'helpdesk', 'extra']);
+
+function parseRouteFromHash(): { view: string; toolsTab: ToolsTab } {
+  if (typeof window === 'undefined') return { view: 'home', toolsTab: 'gpa' };
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { view: 'home', toolsTab: 'gpa' };
+  const [viewPart, tabPart] = raw.split('/');
+  const view = VALID_VIEWS.has(viewPart) ? viewPart : 'home';
+  const toolsTab: ToolsTab =
+    tabPart && VALID_TOOLS_TABS.has(tabPart as ToolsTab) ? (tabPart as ToolsTab) : 'gpa';
+  return { view, toolsTab };
+}
+
+function buildHash(view: string, toolsTab: ToolsTab): string {
+  if (view === 'tools') return `#tools/${toolsTab}`;
+  return `#${view}`;
+}
 
 export default function App() {
-  const [currentView, setView] = useState<string>('home');
+  const [initialRoute] = useState(() => parseRouteFromHash());
+  const [currentView, setViewState] = useState<string>(initialRoute.view);
+  const [exitToastVisible, setExitToastVisible] = useState<boolean>(false);
+  const exitToastTimerRef = useRef<number | undefined>(undefined);
+  const currentViewRef = useRef<string>(initialRoute.view);
+  const toolsTabRef = useRef<ToolsTab>(initialRoute.toolsTab);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
@@ -87,14 +124,150 @@ export default function App() {
 
   const toggleDarkMode = () => setIsDarkMode(prev => !prev);
 
-  // --- FIRESTORE REALTIME STATE ---
-  const [notices, setNotices] = useState<Notice[]>(DEFAULT_NOTICES);
-  const [classRoutines, setClassRoutines] = useState<RoutineItem[]>(DEFAULT_CLASS_ROUTINES);
-  const [examRoutines, setExamRoutines] = useState<ExamRoutineItem[]>(DEFAULT_EXAM_ROUTINES);
-  const [applications, setApplications] = useState<AdmissionApplication[]>(DEFAULT_APPLICATIONS);
-  const [banners, setBanners] = useState<BannerSlide[]>(DEFAULT_BANNERS);
-  const [schoolInfo, setSchoolInfo] = useState<SchoolInfo>(DEFAULT_SCHOOL_INFO);
-  const [results, setResults] = useState<ExamResult[]>([]);
+  const isOnline = useOnlineStatus();
+  const [isAppLoading, setIsAppLoading] = useState<boolean>(true);
+  const hasLoadedOnceRef = useRef<boolean>(false);
+  const mountTimeRef = useRef<number>(Date.now());
+
+  // --- FIRESTORE REALTIME STATE (HYDRATED FROM LOCAL CACHE, NO DEMO DATA) ---
+  const [initialCache] = useState(() => getInitialCachedState());
+  const [notices, setNotices] = useState<Notice[]>(initialCache.notices);
+  const [classRoutines, setClassRoutines] = useState<RoutineItem[]>(initialCache.classRoutines);
+  const [examRoutines, setExamRoutines] = useState<ExamRoutineItem[]>(initialCache.examRoutines);
+  const [applications, setApplications] = useState<AdmissionApplication[]>([]);
+  const [banners, setBanners] = useState<BannerSlide[]>(initialCache.banners);
+  const [schoolInfo, setSchoolInfo] = useState<SchoolInfo>(() => {
+    if (initialCache.schoolInfo) {
+      return {
+        ...initialCache.schoolInfo,
+        logoUrl: initialCache.schoolInfo.logoUrl === '/icon.svg' ? '' : (initialCache.schoolInfo.logoUrl || '')
+      };
+    }
+    return { ...DEFAULT_SCHOOL_INFO, logoUrl: '' };
+  });
+  const [results, setResults] = useState<ExamResult[]>(initialCache.results);
+  const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([]);
+  const [toolsTab, setToolsTabState] = useState<ToolsTab>(initialRoute.toolsTab);
+
+  // Keep refs synchronized for popstate and history-aware callbacks
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
+
+  useEffect(() => {
+    toolsTabRef.current = toolsTab;
+  }, [toolsTab]);
+
+  // Browser & mobile Back button support (History API + URL hash sync)
+  const navigateTo = useCallback((nextView: string, nextTab?: ToolsTab) => {
+    const safeView = VALID_VIEWS.has(nextView) ? nextView : 'home';
+    const safeTab =
+      safeView === 'tools' ? (nextTab || toolsTabRef.current || 'gpa') : toolsTabRef.current;
+
+    if (exitToastTimerRef.current !== undefined) {
+      window.clearTimeout(exitToastTimerRef.current);
+      exitToastTimerRef.current = undefined;
+    }
+    setExitToastVisible(false);
+
+    const viewChanged = safeView !== currentViewRef.current;
+    const tabChanged = safeView === 'tools' && safeTab !== toolsTabRef.current;
+
+    setViewState(safeView);
+    currentViewRef.current = safeView;
+    if (safeView === 'tools') {
+      setToolsTabState(safeTab);
+      toolsTabRef.current = safeTab;
+    }
+
+    if (typeof window !== 'undefined' && (viewChanged || tabChanged)) {
+      window.history.pushState(
+        { view: safeView, toolsTab: safeTab },
+        '',
+        buildHash(safeView, safeTab)
+      );
+    }
+  }, []);
+
+  const setView = useCallback(
+    (nextView: string) => {
+      navigateTo(nextView);
+    },
+    [navigateTo]
+  );
+
+  const handleToolsTabChange = useCallback(
+    (tab: ToolsTab) => {
+      navigateTo('tools', tab);
+    },
+    [navigateTo]
+  );
+
+  const historySeededRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (!historySeededRef.current) {
+      historySeededRef.current = true;
+      // Seed a root guard entry so accidental Back from home stays on the site once with a toast
+      window.history.replaceState({ view: 'home', toolsTab: 'gpa', rootGuard: true }, '', '#home');
+      if (initialRoute.view === 'home') {
+        window.history.pushState({ view: 'home', toolsTab: initialRoute.toolsTab }, '', '#home');
+      } else {
+        window.history.pushState(
+          { view: initialRoute.view, toolsTab: initialRoute.toolsTab },
+          '',
+          buildHash(initialRoute.view, initialRoute.toolsTab)
+        );
+      }
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as { view?: string; toolsTab?: ToolsTab; rootGuard?: boolean } | null;
+
+      if (state?.rootGuard) {
+        setViewState('home');
+        currentViewRef.current = 'home';
+        setExitToastVisible(true);
+        if (exitToastTimerRef.current !== undefined) {
+          window.clearTimeout(exitToastTimerRef.current);
+        }
+        exitToastTimerRef.current = window.setTimeout(() => {
+          setExitToastVisible(false);
+        }, 2500);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      if (exitToastTimerRef.current !== undefined) {
+        window.clearTimeout(exitToastTimerRef.current);
+        exitToastTimerRef.current = undefined;
+      }
+      setExitToastVisible(false);
+
+      const fallback = parseRouteFromHash();
+      const targetView = state?.view && VALID_VIEWS.has(state.view) ? state.view : fallback.view;
+      const targetTab =
+        state?.toolsTab && VALID_TOOLS_TABS.has(state.toolsTab)
+          ? state.toolsTab
+          : fallback.toolsTab;
+
+      setViewState(targetView);
+      currentViewRef.current = targetView;
+      setToolsTabState(targetTab);
+      toolsTabRef.current = targetTab;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (exitToastTimerRef.current !== undefined) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+    };
+  }, [initialRoute]);
 
   // Dynamically synchronize app icon and PWA install manifest with whichever logo the admin provides
   useDynamicAppIcon(schoolInfo.logoUrl);
@@ -114,17 +287,69 @@ export default function App() {
     return () => unsubAuth();
   }, []);
 
+  // Safety timeout so offline/slow connections never remain stuck on the loading overlay
+  useEffect(() => {
+    const safetyMs = typeof navigator !== 'undefined' && !navigator.onLine ? 1200 : 4000;
+    const timer = window.setTimeout(() => {
+      if (!hasLoadedOnceRef.current) {
+        hasLoadedOnceRef.current = true;
+        setIsAppLoading(false);
+      }
+    }, safetyMs);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Subscribe to public Firestore collections for real-time live sync
   useEffect(() => {
     if (!authReady) return;
-    const unsubNotices = subscribeNotices(setNotices, DEFAULT_NOTICES, isAdminLoggedIn);
-    const unsubClassRoutines = subscribeClassRoutines(setClassRoutines, DEFAULT_CLASS_ROUTINES);
-    const unsubExamRoutines = subscribeExamRoutines(setExamRoutines, DEFAULT_EXAM_ROUTINES);
-    const unsubBanners = subscribeBanners(setBanners);
-    const unsubSchoolInfo = subscribeSchoolInfo(setSchoolInfo, DEFAULT_SCHOOL_INFO);
-    const unsubResults = subscribeResults(setResults, isAdminLoggedIn);
+
+    const totalSources = 6;
+    let settledCount = 0;
+    let minDelayTimer: number | undefined;
+    let isDisposed = false;
+
+    const finishInitialLoad = () => {
+      if (isDisposed || hasLoadedOnceRef.current) return;
+      const elapsed = Date.now() - mountTimeRef.current;
+      const remaining = Math.max(0, 450 - elapsed);
+      minDelayTimer = window.setTimeout(() => {
+        if (!isDisposed) {
+          hasLoadedOnceRef.current = true;
+          setIsAppLoading(false);
+        }
+      }, remaining);
+    };
+
+    const markSettled = () => {
+      if (hasLoadedOnceRef.current) return;
+      settledCount += 1;
+      if (settledCount >= totalSources) {
+        finishInitialLoad();
+      }
+    };
+
+    const handleSchoolInfoUpdate = (info: SchoolInfo) => {
+      setSchoolInfo(
+        info.logoUrl === '/icon.svg' ? { ...info, logoUrl: '' } : info
+      );
+    };
+
+    const unsubNotices = subscribeNotices(setNotices, isAdminLoggedIn, markSettled);
+    const unsubClassRoutines = subscribeClassRoutines(setClassRoutines, markSettled);
+    const unsubExamRoutines = subscribeExamRoutines(setExamRoutines, markSettled);
+    const unsubBanners = subscribeBanners(setBanners, markSettled);
+    const unsubSchoolInfo = subscribeSchoolInfo(handleSchoolInfoUpdate, DEFAULT_SCHOOL_INFO, markSettled);
+    const unsubResults = subscribeResults(setResults, isAdminLoggedIn, markSettled);
+
+    const subSafetyTimer = window.setTimeout(
+      finishInitialLoad,
+      typeof navigator !== 'undefined' && !navigator.onLine ? 1200 : 3500
+    );
 
     return () => {
+      isDisposed = true;
+      if (minDelayTimer !== undefined) window.clearTimeout(minDelayTimer);
+      window.clearTimeout(subSafetyTimer);
       unsubNotices();
       unsubClassRoutines();
       unsubExamRoutines();
@@ -134,14 +359,19 @@ export default function App() {
     };
   }, [authReady, isAdminLoggedIn]);
 
-  // Gate PII-sensitive admissions listener strictly on verified admin auth
+  // Gate PII-sensitive admissions & leave applications listeners strictly on verified admin auth
   useEffect(() => {
     if (!authReady || !isAdminLoggedIn) {
       setApplications([]);
+      setLeaveApplications([]);
       return;
     }
     const unsubApps = subscribeApplications(setApplications);
-    return () => unsubApps();
+    const unsubLeaves = subscribeLeaveApplications(setLeaveApplications);
+    return () => {
+      unsubApps();
+      unsubLeaves();
+    };
   }, [authReady, isAdminLoggedIn]);
 
 
@@ -166,12 +396,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openTool = (tab: ToolsTab) => {
+    navigateTo('tools', tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   // WhatsApp Link generator
   const cleanNumber = schoolInfo.whatsappNumber.replace(/[^0-9]/g, '');
   const whatsappUrl = `https://wa.me/${cleanNumber}`;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-gray-800 dark:text-slate-100 font-sans selection:bg-blue-900 selection:text-white transition-colors duration-300">
+      <LoadingScreen visible={isAppLoading} isOnline={isOnline} />
       
       {/* Header */}
       <Header 
@@ -327,6 +563,75 @@ export default function App() {
               </div>
             </section>
 
+            {/* All-in-One School Tools Hub Promo Section */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 no-print">
+              <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-blue-800/60">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-amber-400 text-xs font-extrabold mb-1.5">
+                      <Wrench size={14} />
+                      <span>এক জায়গায় সব প্রয়োজনীয় টুল</span>
+                    </div>
+                    <h3 className="text-xl sm:text-2xl font-black text-white font-sans">
+                      আদর্শ স্কুল টুলস হাব
+                    </h3>
+                    <p className="text-xs sm:text-sm text-blue-200 mt-1">
+                      কাস্টম GPA ক্যালকুলেটর, অনলাইন ছুটির আবেদন, AI স্কুল হেল্পডেস্ক ও দরকারি হিসাব — সব এক টুলে।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openTool('gpa')}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-blue-950 font-black text-xs sm:text-sm cursor-pointer shrink-0 transition-colors"
+                  >
+                    সব টুলস খুলুন →
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => openTool('gpa')}
+                    className="p-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-left space-y-2 cursor-pointer transition-all"
+                  >
+                    <Calculator size={22} className="text-amber-400" />
+                    <h4 className="text-sm font-extrabold text-white">GPA ক্যালকুলেটর</h4>
+                    <p className="text-[11px] text-blue-200">কাস্টম গ্রেডিং স্কেল, ঐচ্ছিক বিষয় ও প্রিন্ট সুবিধা।</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openTool('leave')}
+                    className="p-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-left space-y-2 cursor-pointer transition-all"
+                  >
+                    <FileSignature size={22} className="text-emerald-300" />
+                    <h4 className="text-sm font-extrabold text-white">ছুটির আবেদন</h4>
+                    <p className="text-[11px] text-blue-200">অনলাইনে ছুটির আবেদন ও তাৎক্ষণিক ট্র্যাকিং রসিদ।</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openTool('helpdesk')}
+                    className="p-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-left space-y-2 cursor-pointer transition-all"
+                  >
+                    <Headphones size={22} className="text-sky-300" />
+                    <h4 className="text-sm font-extrabold text-white">AI স্কুল হেল্পডেস্ক</h4>
+                    <p className="text-[11px] text-blue-200">ভর্তি, রুটিন, নোটিশ ও নিয়মাবলি নিয়ে প্রশ্নের উত্তর।</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openTool('extra')}
+                    className="p-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-left space-y-2 cursor-pointer transition-all"
+                  >
+                    <Wrench size={22} className="text-purple-300" />
+                    <h4 className="text-sm font-extrabold text-white">বয়স ও উপস্থিতি</h4>
+                    <p className="text-[11px] text-blue-200">ভর্তিযোগ্য শ্রেণি, উপস্থিতির হার ও দ্রুত শর্টকাট।</p>
+                  </button>
+                </div>
+              </div>
+            </section>
+
             {/* Quick Informational / Principal Welcome section */}
             <section className="bg-blue-900 text-white py-14 no-print relative overflow-hidden">
               <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/10 rounded-full blur-2xl transform translate-x-12 -translate-y-12"></div>
@@ -421,6 +726,21 @@ export default function App() {
           />
         )}
 
+        {/* Unified School Tools Hub View */}
+        {currentView === 'tools' && (
+          <ToolsHub
+            initialTab={toolsTab}
+            onTabChange={handleToolsTabChange}
+            classes={CLASSES}
+            schoolInfo={schoolInfo}
+            notices={notices}
+            classRoutines={classRoutines}
+            examRoutines={examRoutines}
+            results={results}
+            setView={setView}
+          />
+        )}
+
         {/* Study Help / AI Tutor View */}
         {currentView === 'study-help' && (
           <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in">
@@ -460,6 +780,7 @@ export default function App() {
             banners={banners} setBanners={setBanners}
             schoolInfo={schoolInfo} setSchoolInfo={setSchoolInfo}
             results={results} setResults={setResults}
+            leaveApplications={leaveApplications} setLeaveApplications={setLeaveApplications}
             classes={CLASSES}
             isLoggedIn={isAdminLoggedIn}
             setIsLoggedIn={setIsAdminLoggedIn}
@@ -482,6 +803,17 @@ export default function App() {
 
       {/* Offline Connectivity Status Toast */}
       <OfflineIndicator />
+
+      {/* Gentle Back-Button Guard Toast at Home Root */}
+      {exitToastVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-xl bg-slate-900/95 text-white text-xs sm:text-sm font-bold shadow-2xl border border-amber-400/50 whitespace-nowrap no-print"
+        >
+          বের হতে আবার ব্যাক বাটন চাপুন
+        </div>
+      )}
 
     </div>
   );

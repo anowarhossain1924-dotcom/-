@@ -135,3 +135,62 @@ export interface ExamResult {
   attachmentType?: string;
   updatedAt: string;
 }
+
+export interface LeaveApplication {
+  id: string;
+  applicantType: 'student' | 'staff';
+  applicantName: string;
+  className?: string;
+  rollOrId?: string;
+  guardianName?: string;
+  phoneNumber: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  totalDays: string;
+  reason: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentType?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  submittedAt: string;
+  updatedAt?: string;
+}
+
+export interface GradeBand {
+  id: string;
+  letter: string;
+  minPercent: number;
+  maxPercent: number;
+  gpa: number;
+  remark: string;
+}
+
+export interface GpaSubjectRow {
+  id: string;
+  name: string;
+  fullMarks: number;
+  marks: string;
+  credit: number;
+  directGpa: string;
+  isOptional: boolean;
+}
+
+export interface SavedGpaCalculation {
+  id: string;
+  label: string;
+  savedAt: string;
+  mode: 'marks' | 'credit';
+  maxScale: number;
+  gpa: string;
+  grade: string;
+  status: 'passed' | 'failed';
+  totalMarks: number;
+  totalFullMarks: number;
+  subjectCount: number;
+  subjects: GpaSubjectRow[];
+  gradeBands: GradeBand[];
+  useOptionalBonus: boolean;
+}
+

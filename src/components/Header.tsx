@@ -45,6 +45,7 @@ export default function Header({
     { id: 'admission', label: 'ভর্তির আবেদন' },
     { id: 'routines', label: 'রুটিন সমূহ' },
     { id: 'results', label: 'ফলাফল' },
+    { id: 'tools', label: 'স্কুল টুলস' },
     { id: 'study-help', label: 'পড়াশোনায় সহায়তা' },
     { id: 'school-info', label: 'স্কুল পরিচিতি' },
     { id: 'contact', label: 'যোগাযোগ' },
@@ -117,6 +118,7 @@ export default function Header({
         item.label.toLowerCase().includes(query) ||
         (item.id === 'admission' && ('ভর্তি আবেদন ফরম ফি টাকা প্লে নার্সারি প্রাইমারি হাইস্কুল').includes(query)) ||
         (item.id === 'results' && ('ফলাফল রেজাল্ট মার্কশিট নম্বর গ্রেড জিপিএ result marksheet gpa exam').includes(query)) ||
+        (item.id === 'tools' && ('টুলস টুল ক্যালকুলেটর জিপিএ গ্রেডিং ছুটি আবেদন হেল্পডেস্ক বয়স উপস্থিতি tools calculator gpa cgpa leave helpdesk attendance age').includes(query)) ||
         (item.id === 'study-help' && ('পড়া পড়াশোনা টিউটর হোমওয়ার্ক গৃহশিক্ষক অংক গণিত ইংরেজি বাংলা সাহায্য চ্যাটবট এআই ai study tutor').includes(query)) ||
         (item.id === 'school-info' && ('ইতিহাস মিশন ভিশন কানন শিক্ষক বর্ণনা পরিচালনা তথ্য').includes(query)) ||
         (item.id === 'contact' && ('যোগাযোগ ঠিকানা ফোন ইমেইল মানচিত্র লোকেশন').includes(query))
@@ -173,7 +175,7 @@ export default function Header({
             className="flex items-center space-x-3 cursor-pointer group shrink-0"
           >
             <div className="bg-white p-1 rounded-full shadow-inner ring-2 ring-amber-400 transform group-hover:scale-105 transition-transform duration-300 shrink-0">
-              <Logo size={46} logoUrl={logoUrl || '/icon.svg'} />
+              <Logo size={46} logoUrl={logoUrl} />
             </div>
             <div>
               <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white group-hover:text-amber-400 transition-colors duration-300 font-sans leading-tight">

@@ -336,5 +336,57 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(resultId) && isAdmin();
     }
+
+    function isValidLeaveApplication(data, docId) {
+      return data.keys().hasAll([
+          'id', 'applicantType', 'applicantName', 'phoneNumber', 'leaveType',
+          'startDate', 'endDate', 'totalDays', 'reason', 'status', 'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'applicantType', 'applicantName', 'className', 'rollOrId',
+          'guardianName', 'phoneNumber', 'leaveType', 'startDate', 'endDate',
+          'totalDays', 'reason', 'attachmentUrl', 'attachmentName', 'attachmentType',
+          'status', 'adminNote', 'submittedAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.applicantType in ['student', 'staff'] &&
+        data.applicantName is string && data.applicantName.size() > 0 && data.applicantName.size() <= 160 &&
+        isOptionalString(data, 'className', 64) &&
+        isOptionalString(data, 'rollOrId', 64) &&
+        isOptionalString(data, 'guardianName', 160) &&
+        data.phoneNumber is string && data.phoneNumber.size() > 0 && data.phoneNumber.size() <= 40 &&
+        data.leaveType is string && data.leaveType.size() > 0 && data.leaveType.size() <= 80 &&
+        data.startDate is string && data.startDate.size() > 0 && data.startDate.size() <= 32 &&
+        data.endDate is string && data.endDate.size() > 0 && data.endDate.size() <= 32 &&
+        data.totalDays is string && data.totalDays.size() > 0 && data.totalDays.size() <= 16 &&
+        data.reason is string && data.reason.size() > 0 && data.reason.size() <= 2000 &&
+        isOptionalString(data, 'attachmentUrl', 750000) &&
+        isOptionalString(data, 'attachmentName', 255) &&
+        isOptionalString(data, 'attachmentType', 32) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isOptionalString(data, 'adminNote', 1000) &&
+        data.submittedAt is string && data.submittedAt.size() > 0 && data.submittedAt.size() <= 80 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    // ---------------------------------------------------------
+    // Online Leave Applications (PII Isolated: Public create pending; Admin manage)
+    // ---------------------------------------------------------
+    match /leave_applications/{leaveId} {
+      allow get: if isValidId(leaveId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(leaveId) && isValidLeaveApplication(incoming(), leaveId) && incoming().status == 'pending';
+      allow update: if isValidId(leaveId) && isValidLeaveApplication(incoming(), leaveId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().submittedAt == existing().submittedAt &&
+        incoming().applicantName == existing().applicantName &&
+        incoming().phoneNumber == existing().phoneNumber &&
+        incoming().reason == existing().reason &&
+        incoming().startDate == existing().startDate &&
+        incoming().endDate == existing().endDate &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(leaveId) && isAdmin();
+    }
   }
 }
+

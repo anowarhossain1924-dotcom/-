@@ -16,6 +16,7 @@ import {
   BannerSlide,
   ExamResult,
   ExamRoutineItem,
+  LeaveApplication,
   Notice,
   RoutineItem,
   SchoolInfo,
@@ -30,6 +31,7 @@ const STORAGE_KEYS = {
   BANNERS: 'adarsha_banners_v2',
   SCHOOL_INFO: 'adarsha_school_info_v2',
   RESULTS: 'adarsha_results_v2',
+  LEAVE_APPLICATIONS: 'adarsha_leave_apps_v2',
 };
 
 function getLocalCache<T>(key: string): T | null {
@@ -251,19 +253,36 @@ export async function uploadFileToFirestoreAsset(
   };
 }
 
+export function getInitialCachedState() {
+  return {
+    notices: getLocalCache<Notice[]>(STORAGE_KEYS.NOTICES) || [],
+    classRoutines: getLocalCache<RoutineItem[]>(STORAGE_KEYS.CLASS_ROUTINES) || [],
+    examRoutines: getLocalCache<ExamRoutineItem[]>(STORAGE_KEYS.EXAM_ROUTINES) || [],
+    banners: getLocalCache<BannerSlide[]>(STORAGE_KEYS.BANNERS) || [],
+    schoolInfo: getLocalCache<SchoolInfo>(STORAGE_KEYS.SCHOOL_INFO) || null,
+    results: getLocalCache<ExamResult[]>(STORAGE_KEYS.RESULTS) || [],
+  };
+}
+
 // ============================================================
-// REALTIME SUBSCRIPTIONS (Bounded queries + local cache fallback)
+// REALTIME SUBSCRIPTIONS (Firestore persistent cache + localStorage sync)
 // ============================================================
 export function subscribeNotices(
   onUpdate: (data: Notice[]) => void,
-  initialDefaults: Notice[],
-  isAdmin: boolean
+  isAdmin: boolean,
+  onSettled?: () => void
 ) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<Notice[]>(STORAGE_KEYS.NOTICES);
-  if (cached && cached.length > 0) {
-    onUpdate(cached);
-  } else {
-    onUpdate(initialDefaults);
+  if (cached) {
+    onUpdate(isAdmin ? cached : cached.filter((n) => n.published !== false));
   }
 
   const path = 'notices';
@@ -274,30 +293,34 @@ export function subscribeNotices(
   return onSnapshot(
     q,
     (snapshot) => {
-      if (!snapshot.empty) {
-        const items = snapshot.docs.map((d) => d.data() as Notice);
-        items.sort((a, b) => (a.isPinned === b.isPinned ? b.date.localeCompare(a.date) : a.isPinned ? -1 : 1));
-        setLocalCache(STORAGE_KEYS.NOTICES, items);
-        onUpdate(items);
-      } else {
-        onUpdate(isAdmin ? [] : initialDefaults);
-      }
+      const items = snapshot.docs.map((d) => d.data() as Notice);
+      items.sort((a, b) => (a.isPinned === b.isPinned ? b.date.localeCompare(a.date) : a.isPinned ? -1 : 1));
+      setLocalCache(STORAGE_KEYS.NOTICES, items);
+      onUpdate(items);
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
+      markSettled();
     }
   );
 }
 
 export function subscribeClassRoutines(
   onUpdate: (data: RoutineItem[]) => void,
-  initialDefaults: RoutineItem[]
+  onSettled?: () => void
 ) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<RoutineItem[]>(STORAGE_KEYS.CLASS_ROUTINES);
-  if (cached && cached.length > 0) {
+  if (cached) {
     onUpdate(cached);
-  } else {
-    onUpdate(initialDefaults);
   }
 
   const path = 'class_routines';
@@ -306,29 +329,33 @@ export function subscribeClassRoutines(
   return onSnapshot(
     q,
     (snapshot) => {
-      if (!snapshot.empty) {
-        const items = snapshot.docs.map((d) => d.data() as RoutineItem);
-        setLocalCache(STORAGE_KEYS.CLASS_ROUTINES, items);
-        onUpdate(items);
-      } else {
-        onUpdate(initialDefaults);
-      }
+      const items = snapshot.docs.map((d) => d.data() as RoutineItem);
+      setLocalCache(STORAGE_KEYS.CLASS_ROUTINES, items);
+      onUpdate(items);
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
+      markSettled();
     }
   );
 }
 
 export function subscribeExamRoutines(
   onUpdate: (data: ExamRoutineItem[]) => void,
-  initialDefaults: ExamRoutineItem[]
+  onSettled?: () => void
 ) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<ExamRoutineItem[]>(STORAGE_KEYS.EXAM_ROUTINES);
-  if (cached && cached.length > 0) {
+  if (cached) {
     onUpdate(cached);
-  } else {
-    onUpdate(initialDefaults);
   }
 
   const path = 'exam_routines';
@@ -337,21 +364,24 @@ export function subscribeExamRoutines(
   return onSnapshot(
     q,
     (snapshot) => {
-      if (!snapshot.empty) {
-        const items = snapshot.docs.map((d) => d.data() as ExamRoutineItem);
-        setLocalCache(STORAGE_KEYS.EXAM_ROUTINES, items);
-        onUpdate(items);
-      } else {
-        onUpdate(initialDefaults);
-      }
+      const items = snapshot.docs.map((d) => d.data() as ExamRoutineItem);
+      setLocalCache(STORAGE_KEYS.EXAM_ROUTINES, items);
+      onUpdate(items);
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
+      markSettled();
     }
   );
 }
 
 export function subscribeApplications(onUpdate: (data: AdmissionApplication[]) => void) {
+  const cached = getLocalCache<AdmissionApplication[]>(STORAGE_KEYS.APPLICATIONS);
+  if (cached) {
+    onUpdate(cached);
+  }
+
   const path = 'admissions';
   const q = query(collection(db, path), limit(100));
 
@@ -368,9 +398,20 @@ export function subscribeApplications(onUpdate: (data: AdmissionApplication[]) =
   );
 }
 
-export function subscribeBanners(onUpdate: (data: BannerSlide[]) => void) {
+export function subscribeBanners(
+  onUpdate: (data: BannerSlide[]) => void,
+  onSettled?: () => void
+) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<BannerSlide[]>(STORAGE_KEYS.BANNERS);
-  if (cached && cached.length > 0) {
+  if (cached) {
     onUpdate(cached);
   }
 
@@ -391,22 +432,31 @@ export function subscribeBanners(onUpdate: (data: BannerSlide[]) => void) {
       });
       setLocalCache(STORAGE_KEYS.BANNERS, items);
       onUpdate(items);
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
+      markSettled();
     }
   );
 }
 
 export function subscribeSchoolInfo(
   onUpdate: (data: SchoolInfo) => void,
-  initialDefault: SchoolInfo
+  fallbackInfo: SchoolInfo,
+  onSettled?: () => void
 ) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<SchoolInfo>(STORAGE_KEYS.SCHOOL_INFO);
   if (cached) {
     onUpdate(cached);
-  } else {
-    onUpdate(initialDefault);
   }
 
   const path = 'school_info/main';
@@ -416,23 +466,27 @@ export function subscribeSchoolInfo(
       if (snap.exists()) {
         const data = snap.data() as Partial<SchoolInfo>;
         const merged: SchoolInfo = {
-          about: data.about ?? initialDefault.about,
-          history: data.history ?? initialDefault.history,
-          mission: data.mission ?? initialDefault.mission,
-          vision: data.vision ?? initialDefault.vision,
-          facilities: Array.isArray(data.facilities) ? data.facilities : initialDefault.facilities,
-          contactPhone: data.contactPhone ?? initialDefault.contactPhone,
-          contactEmail: data.contactEmail ?? initialDefault.contactEmail,
-          whatsappNumber: data.whatsappNumber ?? initialDefault.whatsappNumber,
-          address: data.address ?? initialDefault.address,
-          logoUrl: data.logoUrl ?? initialDefault.logoUrl,
+          about: data.about ?? fallbackInfo.about,
+          history: data.history ?? fallbackInfo.history,
+          mission: data.mission ?? fallbackInfo.mission,
+          vision: data.vision ?? fallbackInfo.vision,
+          facilities: Array.isArray(data.facilities) ? data.facilities : fallbackInfo.facilities,
+          contactPhone: data.contactPhone ?? fallbackInfo.contactPhone,
+          contactEmail: data.contactEmail ?? fallbackInfo.contactEmail,
+          whatsappNumber: data.whatsappNumber ?? fallbackInfo.whatsappNumber,
+          address: data.address ?? fallbackInfo.address,
+          logoUrl: data.logoUrl ?? '',
         };
         setLocalCache(STORAGE_KEYS.SCHOOL_INFO, merged);
         onUpdate(merged);
+      } else if (!cached) {
+        onUpdate({ ...fallbackInfo, logoUrl: '' });
       }
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, path, false);
+      markSettled();
     }
   );
 }
@@ -663,10 +717,19 @@ function toResultDoc(result: ExamResult) {
 
 export function subscribeResults(
   onUpdate: (data: ExamResult[]) => void,
-  isAdmin: boolean
+  isAdmin: boolean,
+  onSettled?: () => void
 ) {
+  let settled = false;
+  const markSettled = () => {
+    if (!settled) {
+      settled = true;
+      onSettled?.();
+    }
+  };
+
   const cached = getLocalCache<ExamResult[]>(STORAGE_KEYS.RESULTS);
-  if (cached && cached.length > 0) {
+  if (cached) {
     onUpdate(isAdmin ? cached : cached.filter((r) => r.published !== false));
   }
 
@@ -682,9 +745,11 @@ export function subscribeResults(
       items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
       setLocalCache(STORAGE_KEYS.RESULTS, items);
       onUpdate(items);
+      markSettled();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
+      markSettled();
     }
   );
 }
@@ -750,3 +815,110 @@ export async function seedInitialSchoolData(
     handleFirestoreError(error, OperationType.WRITE, 'seed_batch');
   }
 }
+
+// ============================================================
+// ONLINE LEAVE APPLICATIONS (PII isolated to admins)
+// ============================================================
+function toLeaveApplicationDoc(item: LeaveApplication) {
+  const docData: Record<string, unknown> = {
+    id: sanitizeId(item.id),
+    applicantType: item.applicantType === 'staff' ? 'staff' : 'student',
+    applicantName: clampString(item.applicantName, 160),
+    phoneNumber: clampString(item.phoneNumber, 40),
+    leaveType: clampString(item.leaveType, 80),
+    startDate: clampString(item.startDate, 32),
+    endDate: clampString(item.endDate, 32),
+    totalDays: clampString(item.totalDays, 16),
+    reason: clampString(item.reason, 2000),
+    status: item.status,
+    submittedAt: clampString(item.submittedAt, 80),
+  };
+  if (item.className) docData.className = clampString(item.className, 64);
+  if (item.rollOrId) docData.rollOrId = clampString(item.rollOrId, 64);
+  if (item.guardianName) docData.guardianName = clampString(item.guardianName, 160);
+  if (item.attachmentUrl) docData.attachmentUrl = clampString(item.attachmentUrl, 750000);
+  if (item.attachmentName) docData.attachmentName = clampString(item.attachmentName, 255);
+  if (item.attachmentType) docData.attachmentType = clampString(item.attachmentType, 32);
+  if (item.adminNote !== undefined && item.adminNote !== '') {
+    docData.adminNote = clampString(item.adminNote, 1000);
+  }
+  if (item.updatedAt) docData.updatedAt = clampString(item.updatedAt, 64);
+  return docData;
+}
+
+export function subscribeLeaveApplications(onUpdate: (data: LeaveApplication[]) => void) {
+  const cached = getLocalCache<LeaveApplication[]>(STORAGE_KEYS.LEAVE_APPLICATIONS);
+  if (cached) {
+    onUpdate(cached);
+  }
+
+  const path = 'leave_applications';
+  const q = query(collection(db, path), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => d.data() as LeaveApplication);
+      items.sort((a, b) => (b.updatedAt || b.submittedAt || '').localeCompare(a.updatedAt || a.submittedAt || ''));
+      setLocalCache(STORAGE_KEYS.LEAVE_APPLICATIONS, items);
+      onUpdate(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path, false);
+    }
+  );
+}
+
+export async function createLeaveApplicationInDb(item: LeaveApplication) {
+  const id = sanitizeId(item.id);
+  const payload = toLeaveApplicationDoc({ ...item, id, status: 'pending' });
+  try {
+    await setDoc(doc(db, 'leave_applications', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `leave_applications/${id}`);
+    throw error;
+  }
+}
+
+export async function updateLeaveApplicationInDb(
+  id: string,
+  status: 'pending' | 'approved' | 'rejected',
+  adminNote = ''
+) {
+  const cleanId = sanitizeId(id);
+  const updatedAt = new Date().toISOString();
+  const cleanNote = clampString(adminNote, 1000);
+  const current = getLocalCache<LeaveApplication[]>(STORAGE_KEYS.LEAVE_APPLICATIONS) || [];
+  setLocalCache(
+    STORAGE_KEYS.LEAVE_APPLICATIONS,
+    current.map((item) =>
+      item.id === cleanId ? { ...item, status, adminNote: cleanNote, updatedAt } : item
+    )
+  );
+
+  try {
+    await updateDoc(doc(db, 'leave_applications', cleanId), {
+      status,
+      adminNote: cleanNote,
+      updatedAt,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `leave_applications/${cleanId}`);
+  }
+}
+
+export async function deleteLeaveApplicationFromDb(id: string) {
+  const cleanId = sanitizeId(id);
+  const current = getLocalCache<LeaveApplication[]>(STORAGE_KEYS.LEAVE_APPLICATIONS) || [];
+  setLocalCache(
+    STORAGE_KEYS.LEAVE_APPLICATIONS,
+    current.filter((item) => item.id !== cleanId)
+  );
+
+  try {
+    await deleteDoc(doc(db, 'leave_applications', cleanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `leave_applications/${cleanId}`);
+  }
+}
+

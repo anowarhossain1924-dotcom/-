@@ -124,6 +124,135 @@ Selected Subject Context: ${subject || 'সাধারণ শিক্ষা �
   }
 });
 
+// AI School Helpdesk endpoint (Interactions API with gemini-helium)
+app.post('/api/helpdesk', async (req, res) => {
+  try {
+    const { messages, question, schoolContext } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({
+        error: 'Gemini API key is not configured on the server.',
+      });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const clamp = (v: unknown, max: number) =>
+      typeof v === 'string' ? v.trim().slice(0, max) : '';
+
+    const infoSummary = schoolContext?.schoolInfo
+      ? [
+          `ঠিকানা: ${clamp(schoolContext.schoolInfo.address, 300)}`,
+          `ফোন: ${clamp(schoolContext.schoolInfo.contactPhone, 40)}`,
+          `হোয়াটসঅ্যাপ: ${clamp(schoolContext.schoolInfo.whatsappNumber, 40)}`,
+          `ইমেইল: ${clamp(schoolContext.schoolInfo.contactEmail, 160)}`,
+          `সংক্ষিপ্ত পরিচিতি: ${clamp(schoolContext.schoolInfo.about, 1000)}`,
+          `ইতিহাস: ${clamp(schoolContext.schoolInfo.history, 1200)}`,
+          `লক্ষ্য (Mission): ${clamp(schoolContext.schoolInfo.mission, 600)}`,
+          `দৃষ্টিভঙ্গি (Vision): ${clamp(schoolContext.schoolInfo.vision, 600)}`,
+          Array.isArray(schoolContext.schoolInfo.facilities) && schoolContext.schoolInfo.facilities.length > 0
+            ? `সুযোগ-সুবিধা: ${schoolContext.schoolInfo.facilities.slice(0, 15).map((f: unknown) => clamp(f, 150)).filter(Boolean).join('; ')}`
+            : '',
+        ].filter(Boolean).join('\n')
+      : 'আদর্শ শিশু কানন স্কুল, কাশিম বাজার, সুন্দরগঞ্জ, গাইবান্ধা। স্থাপিত: ২০১১ ইং।';
+
+    const noticesSummary = Array.isArray(schoolContext?.notices) && schoolContext.notices.length > 0
+      ? schoolContext.notices
+          .slice(0, 10)
+          .map((n: any, i: number) => `${i + 1}. [${clamp(n?.date, 40)}] ${clamp(n?.title, 200)} — ${clamp(n?.content, 300)}`)
+          .join('\n')
+      : 'বর্তমানে কোনো প্রকাশিত নোটিশ সংরক্ষিত নেই।';
+
+    const classRoutinesSummary = Array.isArray(schoolContext?.classRoutines) && schoolContext.classRoutines.length > 0
+      ? schoolContext.classRoutines
+          .slice(0, 20)
+          .map((r: any) => `- ${clamp(r?.className, 40)} | ${clamp(r?.day, 40)} | ${clamp(r?.subject, 120)} | সময়: ${clamp(r?.time, 60)} | শিক্ষক: ${clamp(r?.teacherName, 100)}`)
+          .join('\n')
+      : 'বর্তমানে কোনো ক্লাস রুটিন যুক্ত করা হয়নি।';
+
+    const examRoutinesSummary = Array.isArray(schoolContext?.examRoutines) && schoolContext.examRoutines.length > 0
+      ? schoolContext.examRoutines
+          .slice(0, 20)
+          .map((r: any) => `- ${clamp(r?.className, 40)} | ${clamp(r?.date, 60)} | ${clamp(r?.subject, 120)} | সময়: ${clamp(r?.time, 60)} | কক্ষ: ${clamp(r?.room, 40)}`)
+          .join('\n')
+      : 'বর্তমানে কোনো পরীক্ষার রুটিন যুক্ত করা হয়নি।';
+
+    const publishedResultsCount = Number(schoolContext?.publishedResultsCount) || 0;
+
+    const systemInstruction = `তুমি "আদর্শ স্কুল হেল্পডেস্ক" (Adarsha School Helpdesk AI) — "আদর্শ শিশু কানন স্কুল, কাশিম বাজার, সুন্দরগঞ্জ, গাইবান্ধা"-এর অফিসিয়াল ভার্চুয়াল তথ্য ও সহায়তা প্রতিনিধি।
+
+নিয়মাবলি:
+1. শুধুমাত্র সহজ, ভদ্র, পরিষ্কার ও নির্ভুল বাংলায় উত্তর দাও (প্রশ্ন ইংরেজিতে হলে ইংরেজিতে উত্তর দিতে পারো)।
+2. নিচে দেওয়া লাইভ স্কুল তথ্যের ভিত্তিতেই উত্তর দাও। যে তথ্য এখানে দেওয়া নেই (যেমন নির্দিষ্ট ফি, আসন সংখ্যা, শিক্ষকের ব্যক্তিগত ফোন নম্বর বা কোনো শিক্ষার্থীর ব্যক্তিগত তথ্য), সে বিষয়ে কখনোই অনুমান করে ভুল তথ্য দেবে না; বরং নম্রভাবে জানাও যে সঠিক তথ্যের জন্য স্কুল অফিস বা প্রদত্ত ফোন/হোয়াটসঅ্যাপ নম্বরে যোগাযোগ করতে হবে।
+3. ওয়েবসাইটের যেকোনো সেকশন সম্পর্কে জানতে চাইলে পরিষ্কারভাবে গাইড করো:
+   - ভর্তি হতে: "ভর্তির আবেদন" পেজ থেকে অনলাইনে ফর্ম পূরণ ও রসিদ সংগ্রহ করা যায়।
+   - রুটিন দেখতে: "রুটিন সমূহ" পেজে ক্লাস ও পরীক্ষার রুটিন পাওয়া যাবে।
+   - ফলাফল দেখতে: "ফলাফল" পেজে শ্রেণি, রোল বা নাম দিয়ে মার্কশিট দেখা ও প্রিন্ট করা যায় (বর্তমানে প্রকাশিত ফলাফল সংখ্যা: ${publishedResultsCount}টি)।
+   - ছুটির আবেদন করতে: "স্কুল টুলস" -> "ছুটির আবেদন" ট্যাব থেকে অনলাইনে ছুটির আবেদন জমা দিয়ে ট্র্যাকিং রসিদ নেওয়া যায়।
+   - GPA হিসাব করতে: "স্কুল টুলস" -> "GPA ক্যালকুলেটর" ব্যবহার করে কাস্টম গ্রেডিং স্কেলে GPA/CGPA বের করা যায়।
+4. উত্তর সংক্ষিপ্ত, গুছানো ও বুলেট পয়েন্টযুক্ত রাখো।
+
+=== লাইভ স্কুল পরিচিতি ও যোগাযোগ ===
+${infoSummary}
+
+=== সাম্প্রতিক প্রকাশিত নোটিশ ===
+${noticesSummary}
+
+=== ক্লাস রুটিন সারসংক্ষেপ ===
+${classRoutinesSummary}
+
+=== পরীক্ষার রুটিন সারসংক্ষেপ ===
+${examRoutinesSummary}`;
+
+    const historyLines: string[] = [];
+    if (Array.isArray(messages) && messages.length > 0) {
+      for (const m of messages.slice(-10)) {
+        const text = clamp(m?.text, 1500);
+        if (!text) continue;
+        const speaker = m?.role === 'assistant' ? 'হেল্পডেস্ক' : 'ব্যবহারকারী';
+        historyLines.push(`${speaker}: ${text}`);
+      }
+    }
+
+    const latestQuestion = clamp(question, 1500);
+    if (!latestQuestion && historyLines.length === 0) {
+      return res.status(400).json({ error: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন।' });
+    }
+
+    const promptInput =
+      historyLines.length > 0
+        ? `আগের কথোপকথন:\n${historyLines.join('\n\n')}\n\n${latestQuestion ? `সর্বশেষ প্রশ্ন:\nব্যবহারকারী: ${latestQuestion}` : 'সর্বশেষ প্রশ্নের উত্তর দাও।'}`
+        : latestQuestion;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: promptInput,
+      system_instruction: systemInstruction,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+
+    const reply =
+      interaction.output_text?.trim() ||
+      'দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা সম্ভব হয়নি। অনুগ্রহ করে প্রশ্নটি আবার করুন।';
+
+    return res.json({ reply });
+  } catch (error: any) {
+    console.error('Gemini School Helpdesk API Error:', error);
+    const msg =
+      error?.message ||
+      'স্কুল হেল্পডেস্ক সার্ভারে সাময়িক সমস্যা দেখা দিয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
+    return res.status(500).json({ error: msg });
+  }
+});
+
 // Server entry point setup:
 // In dev: mount Vite middlewares
 // In prod: serve static dist files
