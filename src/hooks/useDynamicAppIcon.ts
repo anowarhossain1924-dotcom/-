@@ -9,7 +9,7 @@ export function useDynamicAppIcon(logoUrl?: string) {
     let isMounted = true;
 
     async function syncIcons() {
-      if (!logoUrl || logoUrl.trim() === '') {
+      if (!logoUrl || logoUrl.trim() === '' || logoUrl.trim() === '/icon.svg') {
         applyAppIconsAndManifest(null);
         if (isMounted) {
           setIcons(null);

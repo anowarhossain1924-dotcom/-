@@ -93,10 +93,6 @@ export interface ChatMessage {
   isError?: boolean;
 }
 
-export type StudyGrade = 'প্লে' | 'নার্সারি' | 'কেজি' | '১ম শ্রেণি' | '২য় শ্রেণি' | '৩য় শ্রেণি' | '৪র্থ শ্রেণি' | '৫ম শ্রেণি';
-
-export type StudySubject = 'বাংলা' | 'ইংরেজি (English)' | 'প্রাথমিক গণিত' | 'প্রাথমিক বিজ্ঞান' | 'বাংলাদেশ ও বিশ্বপরিচয়' | 'ইসলাম ও নৈতিক শিক্ষা' | 'সাধারণ জ্ঞান ও কুইজ' | 'দৈনিক পড়ার রুটিন ও টিপস';
-
 export interface ResultSubjectEntry {
   subjectName: string;
   marks: string;
@@ -194,3 +190,15 @@ export interface SavedGpaCalculation {
   useOptionalBonus: boolean;
 }
 
+export interface ApplicationStatusRecord {
+  id: string;
+  kind: 'admission' | 'leave';
+  status: 'pending' | 'approved' | 'rejected';
+  applicantLabel: string;
+  displayTitle: string;
+  dateRange?: string;
+  totalDays?: string;
+  adminNote?: string;
+  submittedAt: string;
+  updatedAt?: string;
+}

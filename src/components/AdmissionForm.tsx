@@ -1,10 +1,35 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AdmissionApplication } from '../types';
-import { CheckCircle2, User, Users, MapPin, Phone, Mail, Award, ArrowLeft, Printer, AlertCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  User,
+  Users,
+  MapPin,
+  Phone,
+  Mail,
+  ArrowLeft,
+  Printer,
+  AlertCircle,
+  Search,
+  Copy,
+  Check,
+  Loader2,
+  FileText,
+} from 'lucide-react';
+import ApplicationStatusTracker, { RecentApplicationSummary } from './ApplicationStatusTracker';
 
 interface AdmissionFormProps {
-  onSubmit: (app: Omit<AdmissionApplication, 'id' | 'submittedAt' | 'status'>) => void;
+  onSubmit: (app: Omit<AdmissionApplication, 'id' | 'submittedAt' | 'status'>) => Promise<AdmissionApplication>;
   classes: string[];
+}
+
+const LOCAL_ADMISSION_RECEIPTS_KEY = 'ask_my_admission_receipts_v1';
+
+interface LocalAdmissionReceipt {
+  id: string;
+  studentNameBn: string;
+  classApplied: string;
+  submittedAt: string;
 }
 
 export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps) {
@@ -28,8 +53,43 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
     sameAsPresent: false,
   });
 
+  const [viewMode, setViewMode] = useState<'apply' | 'track'>('apply');
+  const [trackingIdToOpen, setTrackingIdToOpen] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copiedId, setCopiedId] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [receiptData, setReceiptData] = useState<any>(null);
+  const [receiptData, setReceiptData] = useState<AdmissionApplication | null>(null);
+  const [myReceipts, setMyReceipts] = useState<LocalAdmissionReceipt[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_ADMISSION_RECEIPTS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const recentSummaries: RecentApplicationSummary[] = useMemo(
+    () =>
+      myReceipts.map((r) => ({
+        id: r.id,
+        label: r.studentNameBn,
+        subtitle: `শ্রেণি: ${r.classApplied} • ${r.submittedAt}`,
+        submittedAt: r.submittedAt,
+        kind: 'admission',
+      })),
+    [myReceipts]
+  );
+
+  const openStatusTracker = (id = '') => {
+    setTrackingIdToOpen(id);
+    setViewMode('track');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -53,21 +113,45 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Call parents trigger
-    onSubmit(formData);
-    
-    // Save state for receipt
-    setReceiptData({
-      ...formData,
-      id: 'ASK-' + Math.floor(100000 + Math.random() * 900000),
-      submittedAt: new Date().toLocaleString('bn-BD', { hour12: true }),
-    });
-    
-    setIsSuccess(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setErrorMsg('');
+    setIsSubmitting(true);
+
+    try {
+      const { sameAsPresent: _ignore, ...payload } = formData;
+      const saved = await onSubmit(payload);
+      setReceiptData(saved);
+      const summary: LocalAdmissionReceipt = {
+        id: saved.id,
+        studentNameBn: saved.studentNameBn,
+        classApplied: saved.classApplied,
+        submittedAt: saved.submittedAt,
+      };
+      const updated = [summary, ...myReceipts.filter((r) => r.id !== saved.id)].slice(0, 10);
+      setMyReceipts(updated);
+      try {
+        localStorage.setItem(LOCAL_ADMISSION_RECEIPTS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      setIsSuccess(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      setErrorMsg('ভর্তি আবেদন জমা দিতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   const handleReset = () => {
@@ -97,16 +181,64 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
     window.print();
   };
 
+  const tabBar = (
+    <div className="flex flex-wrap items-center justify-center gap-2 bg-slate-100 p-1.5 rounded-2xl max-w-md mx-auto mb-6 no-print">
+      <button
+        type="button"
+        onClick={() => setViewMode('apply')}
+        className={`flex-1 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+          viewMode === 'apply'
+            ? 'bg-blue-900 text-white shadow-sm'
+            : 'text-slate-600 hover:text-blue-900'
+        }`}
+      >
+        <FileText size={15} />
+        <span>নতুন ভর্তি আবেদন</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('track')}
+        className={`flex-1 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+          viewMode === 'track'
+            ? 'bg-blue-900 text-white shadow-sm'
+            : 'text-slate-600 hover:text-blue-900'
+        }`}
+      >
+        <Search size={15} />
+        <span>আবেদনের অবস্থা</span>
+      </button>
+    </div>
+  );
+
+  if (viewMode === 'track') {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-8">
+        <div className="text-center mb-6">
+          <h3 className="text-2xl sm:text-3xl font-black text-blue-950 font-sans">ভর্তি আবেদনের অবস্থা</h3>
+          <p className="text-gray-500 text-sm mt-1">ট্র্যাকিং আইডি (ASK-...) দিয়ে আপনার ভর্তি আবেদনের সর্বশেষ অবস্থা যাচাই করুন।</p>
+          <div className="w-16 h-1 bg-amber-500 mx-auto mt-3 rounded-full"></div>
+        </div>
+        {tabBar}
+        <ApplicationStatusTracker
+          initialTrackingId={trackingIdToOpen}
+          defaultKind="admission"
+          recentItems={recentSummaries}
+        />
+      </div>
+    );
+  }
+
   if (isSuccess && receiptData) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12">
+        {tabBar}
         <div className="bg-white rounded-2xl shadow-xl border-2 border-green-500 overflow-hidden print-section">
           
           {/* Top Banner */}
           <div className="bg-gradient-to-r from-green-600 to-emerald-600 p-6 text-white text-center">
             <CheckCircle2 className="mx-auto text-white mb-2 animate-bounce" size={48} />
             <h3 className="text-2xl font-black font-sans">আবেদনটি সফলভাবে জমা হয়েছে!</h3>
-            <p className="text-green-100 text-sm mt-1">ভর্তি কার্যক্রম পর্যালোচনার জন্য আপনার আবেদনটি সংরক্ষণ করুন।</p>
+            <p className="text-green-100 text-sm mt-1">ট্র্যাকিং আইডিটি সংরক্ষণ করুন — যেকোনো সময় আপনার আবেদনের অবস্থা দেখতে পারবেন।</p>
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
@@ -114,8 +246,18 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
             {/* Header / Receipt details */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-gray-100 pb-4">
               <div>
-                <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">রসিদ নম্বর / ID</p>
-                <p className="text-xl font-mono font-bold text-blue-900">{receiptData.id}</p>
+                <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">ট্র্যাকিং নম্বর / ID</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-xl font-mono font-bold text-blue-900">{receiptData.id}</p>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyId(receiptData.id)}
+                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer no-print"
+                    title="আইডি কপি করুন"
+                  >
+                    {copiedId ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                  </button>
+                </div>
               </div>
               <div className="mt-2 sm:mt-0 text-left sm:text-right">
                 <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">আবেদনের সময়</p>
@@ -195,6 +337,15 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
             {/* Receipt Actions */}
             <div className="flex flex-col sm:flex-row justify-end gap-3 pt-4 border-t border-gray-100 no-print">
               <button
+                type="button"
+                onClick={() => openStatusTracker(receiptData.id)}
+                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm transition-colors"
+              >
+                <Search size={16} />
+                <span>আবেদনের অবস্থা দেখুন</span>
+              </button>
+              <button
+                type="button"
                 onClick={handlePrint}
                 className="px-5 py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm transition-colors"
               >
@@ -202,6 +353,7 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
                 <span>রসিদ প্রিন্ট করুন</span>
               </button>
               <button
+                type="button"
                 onClick={handleReset}
                 className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-gray-700 font-bold rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-colors"
               >
@@ -226,6 +378,8 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
         <div className="w-16 h-1 bg-amber-500 mx-auto mt-3 rounded-full"></div>
       </div>
 
+      {tabBar}
+
       {/* Important Instruction Notice Box */}
       <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-xl text-amber-900 text-xs sm:text-sm font-semibold mb-6 flex items-start space-x-3 shadow-sm">
         <AlertCircle className="shrink-0 text-amber-600 mt-0.5" size={20} />
@@ -234,6 +388,13 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
           <span>ওয়েবসাইটে আবেদন করার পর স্কুলে গিয়ে সকল ফি প্রদান সম্পন্ন করে ভর্তি নিশ্চিত করতে হবে।</span>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold flex items-center gap-2">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden">
         
@@ -520,9 +681,11 @@ export default function AdmissionForm({ onSubmit, classes }: AdmissionFormProps)
           </button>
           <button
             type="submit"
-            className="px-8 py-3 bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition-all cursor-pointer"
+            disabled={isSubmitting}
+            className="px-8 py-3 bg-blue-900 hover:bg-blue-800 disabled:opacity-60 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2"
           >
-            আবেদন জমা দিন
+            {isSubmitting && <Loader2 size={16} className="animate-spin" />}
+            <span>{isSubmitting ? 'আবেদন জমা হচ্ছে...' : 'আবেদন জমা দিন'}</span>
           </button>
         </div>
 

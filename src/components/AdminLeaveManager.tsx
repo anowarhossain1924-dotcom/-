@@ -69,7 +69,14 @@ export default function AdminLeaveManager({
       )
     );
     try {
-      await updateLeaveApplicationInDb(item.id, status, note);
+      await updateLeaveApplicationInDb(item.id, status, note, {
+        applicantName: item.applicantName,
+        leaveType: item.leaveType,
+        startDate: item.startDate,
+        endDate: item.endDate,
+        totalDays: item.totalDays,
+        submittedAt: item.submittedAt,
+      });
     } finally {
       setBusyId(null);
     }
@@ -301,7 +308,7 @@ export default function AdminLeaveManager({
                     onChange={(e) =>
                       setNotesDraft((prev) => ({ ...prev, [item.id]: e.target.value }))
                     }
-                    placeholder="এডমিনের মন্তব্য / নির্দেশনা (ঐচ্ছিক)..."
+                    placeholder="আবেদনকারীর জন্য মন্তব্য / নির্দেশনা (ট্র্যাকিং পেজে দেখাবে)..."
                     className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>

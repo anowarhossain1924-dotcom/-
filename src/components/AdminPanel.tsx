@@ -179,6 +179,7 @@ export default function AdminPanel({
 
   // Detailed Application Viewer
   const [viewingApp, setViewingApp] = useState<AdmissionApplication | null>(null);
+  const [admissionNoteDraft, setAdmissionNoteDraft] = useState('');
 
   // New Banner form state
   const [newBannerForm, setNewBannerForm] = useState({
@@ -429,12 +430,16 @@ export default function AdminPanel({
   };
 
   // ----- ADMISSION ACTIONS -----
-  const updateAppStatus = (id: string, status: 'approved' | 'rejected') => {
+  const updateAppStatus = (id: string, status: 'approved' | 'rejected', noteOverride?: string) => {
     const appToUpdate = applications.find(app => app.id === id);
     if (appToUpdate) {
       const updated = { ...appToUpdate, status };
       setApplications(prev => prev.map(app => app.id === id ? updated : app));
-      updateApplicationStatusInDb(id, status).catch(console.error);
+      updateApplicationStatusInDb(id, status, noteOverride ?? '', {
+        studentName: appToUpdate.studentNameBn || appToUpdate.studentNameEn,
+        classApplied: appToUpdate.classApplied,
+        submittedAt: appToUpdate.submittedAt,
+      }).catch(console.error);
       if (viewingApp && viewingApp.id === id) {
         setViewingApp(updated);
       }
@@ -1077,6 +1082,7 @@ export default function AdminPanel({
                           <div>
                             <p>{app.studentNameBn}</p>
                             <p className="text-xs text-gray-500 font-normal font-sans">{app.studentNameEn}</p>
+                            <p className="text-[11px] font-mono text-blue-700 mt-0.5">{app.id}</p>
                           </div>
                         </td>
                         <td className="px-4 py-3.5 font-bold text-blue-800">{app.classApplied}</td>
@@ -1098,7 +1104,10 @@ export default function AdminPanel({
                         </td>
                         <td className="px-4 py-3.5 space-x-1 shrink-0">
                           <button
-                            onClick={() => setViewingApp(app)}
+                            onClick={() => {
+                              setViewingApp(app);
+                              setAdmissionNoteDraft('');
+                            }}
                             className="p-1.5 bg-blue-50 text-blue-900 hover:bg-blue-100 rounded cursor-pointer inline-flex items-center"
                             title="View Details"
                           >
@@ -1165,7 +1174,11 @@ export default function AdminPanel({
                   </div>
 
                   {/* Application Meta */}
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center text-xs">
+                  <div className="p-3 bg-slate-50 rounded-xl flex flex-wrap justify-between items-center gap-2 text-xs">
+                    <div>
+                      <span className="text-gray-400">ট্র্যাকিং আইডি:</span>
+                      <p className="font-mono font-black text-blue-900">{viewingApp.id}</p>
+                    </div>
                     <div>
                       <span className="text-gray-400">দাখিলের সময়:</span>
                       <p className="font-bold text-gray-600">{viewingApp.submittedAt}</p>
@@ -1177,23 +1190,41 @@ export default function AdminPanel({
                       }`}>{viewingApp.status === 'approved' ? 'অনুমোদিত' : viewingApp.status === 'rejected' ? 'প্রত্যাখ্যাত' : 'অপেক্ষমাণ'}</p>
                     </div>
                   </div>
+
+                  {/* Optional applicant message shown on status tracker */}
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      আবেদনকারীর জন্য মন্তব্য / নির্দেশনা (ঐচ্ছিক — ট্র্যাকিং পেজে দেখাবে)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={admissionNoteDraft}
+                      onChange={(e) => setAdmissionNoteDraft(e.target.value)}
+                      placeholder="যেমন: আগামী রবিবার সকাল ১০টায় কাগজপত্রসহ স্কুলে আসবেন।"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                  </div>
                 </div>
 
-                <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <div className="p-4 bg-slate-50 border-t border-slate-100 flex flex-wrap justify-end gap-2">
                   <button
-                    onClick={() => updateAppStatus(viewingApp.id, 'approved')}
+                    onClick={() => updateAppStatus(viewingApp.id, 'approved', admissionNoteDraft)}
                     className="px-4 py-2 bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg text-xs cursor-pointer"
                   >
                     আবেদন অনুমোদন করুন
                   </button>
                   <button
-                    onClick={() => updateAppStatus(viewingApp.id, 'rejected')}
+                    onClick={() => updateAppStatus(viewingApp.id, 'rejected', admissionNoteDraft)}
                     className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-lg text-xs cursor-pointer"
                   >
                     আবেদন বাতিল করুন
                   </button>
                   <button
-                    onClick={() => setViewingApp(null)}
+                    onClick={() => {
+                      setViewingApp(null);
+                      setAdmissionNoteDraft('');
+                    }}
                     className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-gray-700 font-bold rounded-lg text-xs cursor-pointer"
                   >
                     বন্ধ করুন

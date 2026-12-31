@@ -10,7 +10,9 @@
     <meta property="og:title" content="আদর্শ শিশু কানন স্কুল" />
     <meta property="og:description" content="কাশিম বাজার, সুন্দরগঞ্জ, গাইবান্ধার আদর্শ শিশু কানন স্কুলের অফিসিয়াল ওয়েবসাইট" />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta name="twitter:title" content="আদর্শ শিশু কানন স্কুল" />
+    <meta name="twitter:description" content="কাশিম বাজার, সুন্দরগঞ্জ, গাইবান্ধার আদর্শ শিশু কানন স্কুলের অফিসিয়াল ওয়েবসাইট" />
+    <!-- DYNAMIC_SCHOOL_LOGO_META -->
 
     <!-- Android & PWA Meta -->
     <meta name="theme-color" content="#1e3a8a" />
@@ -21,23 +23,17 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="আদর্শ শিশু কানন স্কুল " />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
-    <!-- Icons -->
-    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link id="app-alternate-icon" rel="alternate icon" type="image/png" href="/pwa-192x192.png" />
-    <link id="app-shortcut-icon" rel="shortcut icon" href="/favicon.ico" />
-
-    <!-- Immediate dynamic icon synchronization from cached settings -->
+    <!-- Immediate dynamic icon synchronization from cached admin settings (no demo logo) -->
     <script>
       (function() {
         try {
-          var cachedIcons = localStorage.getItem('adarsha_dynamic_icons_cache_v2');
           var iconUrl = null;
+          var cachedIcons = localStorage.getItem('adarsha_dynamic_icons_cache_v2');
           if (cachedIcons) {
             var parsed = JSON.parse(cachedIcons);
-            if (parsed && parsed.icons && parsed.icons.icon192) {
+            if (parsed && parsed.sourceUrl && parsed.sourceUrl !== '/icon.svg' && parsed.icons && parsed.icons.icon192) {
               iconUrl = parsed.icons.icon192;
             }
           }
@@ -45,18 +41,26 @@
             var schoolInfo = localStorage.getItem('adarsha_school_info_v2');
             if (schoolInfo) {
               var sObj = JSON.parse(schoolInfo);
-              if (sObj && sObj.logoUrl) {
+              if (sObj && sObj.logoUrl && sObj.logoUrl !== '/icon.svg') {
                 iconUrl = sObj.logoUrl;
               }
             }
           }
           if (iconUrl) {
-            var fav = document.getElementById('app-favicon');
-            if (fav) { fav.href = iconUrl; fav.type = 'image/png'; }
-            var apple = document.querySelector("link[rel='apple-touch-icon']");
-            if (apple) { apple.href = iconUrl; }
-            var shortcut = document.getElementById('app-shortcut-icon');
-            if (shortcut) { shortcut.href = iconUrl; }
+            function setLink(rel, href, id, type) {
+              var el = (id && document.getElementById(id)) || document.querySelector("link[rel='" + rel + "']");
+              if (!el) {
+                el = document.createElement('link');
+                el.rel = rel;
+                if (id) el.id = id;
+                document.head.appendChild(el);
+              }
+              el.href = href;
+              if (type) el.type = type;
+            }
+            setLink('icon', iconUrl, 'app-favicon', 'image/png');
+            setLink('shortcut icon', iconUrl, 'app-shortcut-icon');
+            setLink('apple-touch-icon', iconUrl);
           }
         } catch(e) {}
       })();

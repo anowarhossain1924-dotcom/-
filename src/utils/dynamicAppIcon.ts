@@ -161,47 +161,56 @@ function saveToCache(sourceUrl: string, icons: GeneratedIcons) {
 export function applyAppIconsAndManifest(icons: GeneratedIcons | null, originalLogoUrl?: string) {
   if (typeof document === 'undefined') return;
 
-  // 1. Favicon (browser tabs)
-  let favicon = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;
-  if (!favicon) {
-    favicon = document.createElement('link');
-    favicon.rel = 'icon';
-    document.head.appendChild(favicon);
-  }
-  favicon.href = icons ? icons.icon192 : '/icon.svg';
-  favicon.type = icons ? 'image/png' : 'image/svg+xml';
+  const setOrRemoveLink = (rel: string, href: string | null, id?: string, type?: string) => {
+    let el = (id ? document.getElementById(id) : null) as HTMLLinkElement | null;
+    if (!el) el = document.querySelector(`link[rel='${rel}']`) as HTMLLinkElement | null;
+    if (!href) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('link');
+      el.rel = rel;
+      if (id) el.id = id;
+      document.head.appendChild(el);
+    }
+    el.href = href;
+    if (type) el.type = type;
+  };
 
-  // 2. Shortcut Icon (legacy browsers)
-  let shortcut = document.querySelector("link[rel='shortcut icon']") as HTMLLinkElement | null;
-  if (!shortcut) {
-    shortcut = document.createElement('link');
-    shortcut.rel = 'shortcut icon';
-    document.head.appendChild(shortcut);
-  }
-  shortcut.href = icons ? icons.icon192 : '/favicon.ico';
+  const setOrRemoveMeta = (attr: 'property' | 'name', key: string, content: string | null) => {
+    let el = document.querySelector(`meta[${attr}='${key}']`) as HTMLMetaElement | null;
+    if (!content) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute(attr, key);
+      document.head.appendChild(el);
+    }
+    el.content = content;
+  };
 
-  // 3. Alternate Icon
-  const alternateIcon = document.querySelector("link[rel='alternate icon']") as HTMLLinkElement | null;
-  if (alternateIcon) {
-    alternateIcon.href = icons ? icons.icon192 : '/pwa-192x192.png';
-  }
+  const shareImageUrl = icons
+    ? originalLogoUrl && /^https?:\/\//i.test(originalLogoUrl)
+      ? originalLogoUrl
+      : `${window.location.origin}/api/school-logo`
+    : null;
 
-  // 4. Apple Touch Icon (iOS home screen & Safari bookmarks)
-  let appleIcon = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null;
-  if (!appleIcon) {
-    appleIcon = document.createElement('link');
-    appleIcon.rel = 'apple-touch-icon';
-    document.head.appendChild(appleIcon);
-  }
-  appleIcon.href = icons ? icons.icon192 : '/apple-touch-icon.png';
+  // 1. Browser tab & mobile home-screen icons (admin logo only; no demo fallback)
+  setOrRemoveLink('icon', icons ? icons.icon192 : null, 'app-favicon', 'image/png');
+  setOrRemoveLink('shortcut icon', icons ? icons.icon192 : null, 'app-shortcut-icon');
+  setOrRemoveLink('alternate icon', icons ? icons.icon192 : null, 'app-alternate-icon', 'image/png');
+  setOrRemoveLink('apple-touch-icon', icons ? icons.icon192 : null);
 
-  // 5. OpenGraph Image for social shares
-  const ogImage = document.querySelector("meta[property='og:image']") as HTMLMetaElement | null;
-  if (ogImage) {
-    ogImage.content = icons ? (originalLogoUrl || icons.icon512) : '/pwa-512x512.png';
-  }
+  // 2. Social link preview images (OpenGraph & Twitter)
+  setOrRemoveMeta('property', 'og:image', shareImageUrl);
+  setOrRemoveMeta('property', 'og:image:secure_url', shareImageUrl);
+  setOrRemoveMeta('name', 'twitter:image', shareImageUrl);
+  setOrRemoveMeta('name', 'twitter:card', shareImageUrl ? 'summary_large_image' : 'summary');
 
-  // 6. Dynamic WebApp Manifest for Android & Desktop App Installation
+  // 3. Dynamic WebApp Manifest for Android & Desktop App Installation
   let manifestLink = document.querySelector("link[rel='manifest']") as HTMLLinkElement | null;
   if (!manifestLink) {
     manifestLink = document.createElement('link');
@@ -210,10 +219,14 @@ export function applyAppIconsAndManifest(icons: GeneratedIcons | null, originalL
   }
 
   if (!icons) {
-    // Admin cleared or reset to default logo
     if (currentBlobUrl) {
       URL.revokeObjectURL(currentBlobUrl);
       currentBlobUrl = null;
+    }
+    try {
+      localStorage.removeItem(CACHE_KEY);
+    } catch {
+      // ignore
     }
     manifestLink.href = '/manifest.webmanifest';
     return;

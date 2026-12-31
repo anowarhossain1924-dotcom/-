@@ -609,6 +609,65 @@
         "status",
         "submittedAt"
       ]
+    },
+    "ApplicationStatus": {
+      "title": "ApplicationStatus",
+      "description": "PII-free public status projection keyed by unguessable tracking ID for admission and leave applicants.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["admission", "leave"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "applicantLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "displayTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dateRange": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "totalDays": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "submittedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "status",
+        "applicantLabel",
+        "displayTitle",
+        "submittedAt"
+      ]
     }
   },
   "firestore": {
@@ -647,6 +706,10 @@
     "/leave_applications/{leaveId}": {
       "schema": { "$ref": "#/entities/LeaveApplication" },
       "description": "Online leave applications (PII isolated to admins)."
+    },
+    "/application_status/{trackingId}": {
+      "schema": { "$ref": "#/entities/ApplicationStatus" },
+      "description": "PII-free tracking status lookup by exact tracking ID (no public list)."
     }
   }
 }

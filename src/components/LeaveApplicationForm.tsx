@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Send,
@@ -14,9 +14,17 @@ import {
   Loader2,
   History,
   X,
+  Search,
 } from 'lucide-react';
-import { LeaveApplication } from '../types';
-import { createLeaveApplicationInDb, uploadImageToFirestoreAsset } from '../lib/firestoreDb';
+import { ApplicationStatusRecord, LeaveApplication } from '../types';
+import {
+  createLeaveApplicationInDb,
+  generateTrackingId,
+  getApplicationStatusById,
+  getCachedApplicationStatus,
+  uploadImageToFirestoreAsset,
+} from '../lib/firestoreDb';
+import ApplicationStatusTracker, { RecentApplicationSummary } from './ApplicationStatusTracker';
 
 interface LeaveApplicationFormProps {
   classes: string[];
@@ -75,6 +83,10 @@ export default function LeaveApplicationForm({ classes }: LeaveApplicationFormPr
   const [receipt, setReceipt] = useState<LeaveApplication | null>(null);
   const [copiedId, setCopiedId] = useState(false);
 
+  const [viewMode, setViewMode] = useState<'apply' | 'track'>('apply');
+  const [trackingIdToOpen, setTrackingIdToOpen] = useState('');
+  const [receiptStatuses, setReceiptStatuses] = useState<Record<string, ApplicationStatusRecord>>({});
+
   const [myReceipts, setMyReceipts] = useState<LocalReceipt[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_RECEIPTS_KEY);
@@ -87,6 +99,51 @@ export default function LeaveApplicationForm({ classes }: LeaveApplicationFormPr
     }
     return [];
   });
+
+  useEffect(() => {
+    const ids = myReceipts.slice(0, 5).map((r) => r.id);
+    if (ids.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const updates: Record<string, ApplicationStatusRecord> = {};
+      await Promise.all(
+        ids.map(async (id) => {
+          const cached = getCachedApplicationStatus(id);
+          if (cached) updates[id.toUpperCase()] = cached;
+          try {
+            const res = await getApplicationStatusById(id);
+            if (res.record) updates[id.toUpperCase()] = res.record;
+          } catch {
+            // keep cached if offline
+          }
+        })
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setReceiptStatuses((prev) => ({ ...prev, ...updates }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [myReceipts]);
+
+  const recentSummaries: RecentApplicationSummary[] = useMemo(
+    () =>
+      myReceipts.map((r) => ({
+        id: r.id,
+        label: r.applicantName,
+        subtitle: `${r.startDate} → ${r.endDate} (${r.totalDays} দিন)`,
+        submittedAt: r.submittedAt,
+        kind: 'leave',
+      })),
+    [myReceipts]
+  );
+
+  const openStatusTracker = (id = '') => {
+    setReceipt(null);
+    setTrackingIdToOpen(id);
+    setViewMode('track');
+  };
 
   const totalDays = useMemo(() => calcDaysInclusive(startDate, endDate), [startDate, endDate]);
 
@@ -124,7 +181,7 @@ export default function LeaveApplicationForm({ classes }: LeaveApplicationFormPr
     }
 
     const leaveApp: LeaveApplication = {
-      id: `LV-${Math.floor(100000 + Math.random() * 900000)}`,
+      id: generateTrackingId('LV'),
       applicantType,
       applicantName: applicantName.trim(),
       className: applicantType === 'student' ? className : undefined,
@@ -191,75 +248,135 @@ export default function LeaveApplicationForm({ classes }: LeaveApplicationFormPr
     }
   };
 
+  const tabBar = (
+    <div className="flex flex-wrap items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl max-w-md mx-auto mb-6 no-print">
+      <button
+        type="button"
+        onClick={() => setViewMode('apply')}
+        className={`flex-1 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+          viewMode === 'apply'
+            ? 'bg-blue-900 text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
+        }`}
+      >
+        <FileText size={15} />
+        <span>নতুন ছুটির আবেদন</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setReceipt(null);
+          setViewMode('track');
+        }}
+        className={`flex-1 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+          viewMode === 'track'
+            ? 'bg-blue-900 text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
+        }`}
+      >
+        <Search size={15} />
+        <span>আবেদনের অবস্থা</span>
+      </button>
+    </div>
+  );
+
+  if (viewMode === 'track') {
+    return (
+      <div>
+        {tabBar}
+        <ApplicationStatusTracker
+          initialTrackingId={trackingIdToOpen}
+          defaultKind="leave"
+          recentItems={recentSummaries}
+          onChecked={(rec) =>
+            setReceiptStatuses((prev) => ({ ...prev, [rec.id.toUpperCase()]: rec }))
+          }
+        />
+      </div>
+    );
+  }
+
   if (receipt) {
     return (
-      <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 p-6 sm:p-8 shadow-lg space-y-5">
-        <div className="text-center space-y-2">
-          <div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <CheckCircle2 size={36} />
-          </div>
-          <h3 className="text-xl sm:text-2xl font-black text-blue-950 dark:text-white">
-            ছুটির আবেদন সফলভাবে জমা হয়েছে!
-          </h3>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            কর্তৃপক্ষ আপনার আবেদনটি পর্যালোচনা করে প্রয়োজনে প্রদত্ত মোবাইল নম্বরে যোগাযোগ করবেন।
-          </p>
-        </div>
-
-        <div className="bg-slate-50 dark:bg-slate-800/70 rounded-xl p-4 border border-slate-200 dark:border-slate-700 space-y-2.5 text-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
-            <span className="text-xs font-bold text-slate-500">আবেদন ট্র্যাকিং আইডি</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono font-black text-blue-900 dark:text-amber-400">{receipt.id}</span>
-              <button
-                type="button"
-                onClick={() => handleCopyId(receipt.id)}
-                className="p-1 rounded bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 cursor-pointer no-print"
-                title="আইডি কপি করুন"
-              >
-                {copiedId ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-              </button>
+      <div>
+        {tabBar}
+        <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 p-6 sm:p-8 shadow-lg space-y-5">
+          <div className="text-center space-y-2">
+            <div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <CheckCircle2 size={36} />
             </div>
+            <h3 className="text-xl sm:text-2xl font-black text-blue-950 dark:text-white">
+              ছুটির আবেদন সফলভাবে জমা হয়েছে!
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+              ট্র্যাকিং আইডিটি সংরক্ষণ করুন — যেকোনো সময় “আবেদনের অবস্থা” থেকে সিদ্ধান্ত জানতে পারবেন।
+            </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm">
-            <p><span className="text-slate-500">আবেদনকারীর ধরন:</span> <strong>{receipt.applicantType === 'student' ? 'শিক্ষার্থী' : 'শিক্ষক/কর্মচারী'}</strong></p>
-            <p><span className="text-slate-500">নাম:</span> <strong>{receipt.applicantName}</strong></p>
-            {receipt.className && <p><span className="text-slate-500">শ্রেণি:</span> <strong>{receipt.className}</strong></p>}
-            {receipt.rollOrId && <p><span className="text-slate-500">রোল / আইডি:</span> <strong>{receipt.rollOrId}</strong></p>}
-            <p><span className="text-slate-500">মোবাইল:</span> <strong>{receipt.phoneNumber}</strong></p>
-            <p><span className="text-slate-500">ছুটির ধরন:</span> <strong>{receipt.leaveType}</strong></p>
-            <p><span className="text-slate-500">তারিখ:</span> <strong>{receipt.startDate} থেকে {receipt.endDate}</strong></p>
-            <p><span className="text-slate-500">মোট দিন:</span> <strong>{receipt.totalDays} দিন</strong></p>
-          </div>
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-xs sm:text-sm">
-            <p className="text-slate-500 font-semibold">কারণ:</p>
-            <p className="text-slate-800 dark:text-slate-200 mt-0.5 whitespace-pre-line">{receipt.reason}</p>
-          </div>
-          <p className="text-[11px] text-slate-400 pt-1">জমার সময়: {receipt.submittedAt} • অবস্থা: পর্যালোচনাধীন (Pending)</p>
-        </div>
 
-        <div className="flex flex-wrap justify-center gap-3 no-print">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="px-5 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer"
-          >
-            <Printer size={16} /> রসিদ প্রিন্ট করুন
-          </button>
-          <button
-            type="button"
-            onClick={() => setReceipt(null)}
-            className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-blue-950 text-xs sm:text-sm font-bold cursor-pointer"
-          >
-            নতুন আবেদন করুন
-          </button>
+          <div className="bg-slate-50 dark:bg-slate-800/70 rounded-xl p-4 border border-slate-200 dark:border-slate-700 space-y-2.5 text-sm">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+              <span className="text-xs font-bold text-slate-500">আবেদন ট্র্যাকিং আইডি</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-black text-blue-900 dark:text-amber-400">{receipt.id}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyId(receipt.id)}
+                  className="p-1 rounded bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 cursor-pointer no-print"
+                  title="আইডি কপি করুন"
+                >
+                  {copiedId ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm">
+              <p><span className="text-slate-500">আবেদনকারীর ধরন:</span> <strong>{receipt.applicantType === 'student' ? 'শিক্ষার্থী' : 'শিক্ষক/কর্মচারী'}</strong></p>
+              <p><span className="text-slate-500">নাম:</span> <strong>{receipt.applicantName}</strong></p>
+              {receipt.className && <p><span className="text-slate-500">শ্রেণি:</span> <strong>{receipt.className}</strong></p>}
+              {receipt.rollOrId && <p><span className="text-slate-500">রোল / আইডি:</span> <strong>{receipt.rollOrId}</strong></p>}
+              <p><span className="text-slate-500">মোবাইল:</span> <strong>{receipt.phoneNumber}</strong></p>
+              <p><span className="text-slate-500">ছুটির ধরন:</span> <strong>{receipt.leaveType}</strong></p>
+              <p><span className="text-slate-500">তারিখ:</span> <strong>{receipt.startDate} থেকে {receipt.endDate}</strong></p>
+              <p><span className="text-slate-500">মোট দিন:</span> <strong>{receipt.totalDays} দিন</strong></p>
+            </div>
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-xs sm:text-sm">
+              <p className="text-slate-500 font-semibold">কারণ:</p>
+              <p className="text-slate-800 dark:text-slate-200 mt-0.5 whitespace-pre-line">{receipt.reason}</p>
+            </div>
+            <p className="text-[11px] text-slate-400 pt-1">জমার সময়: {receipt.submittedAt} • অবস্থা: পর্যালোচনাধীন (Pending)</p>
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-3 no-print">
+            <button
+              type="button"
+              onClick={() => openStatusTracker(receipt.id)}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <Search size={16} /> আবেদনের অবস্থা দেখুন
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-5 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <Printer size={16} /> রসিদ প্রিন্ট করুন
+            </button>
+            <button
+              type="button"
+              onClick={() => setReceipt(null)}
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-blue-950 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              নতুন আবেদন করুন
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div>
+      {tabBar}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <form
         onSubmit={handleSubmit}
         className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5"
@@ -541,24 +658,45 @@ export default function LeaveApplicationForm({ classes }: LeaveApplicationFormPr
             </p>
           ) : (
             <div className="space-y-2">
-              {myReceipts.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-black text-blue-900 dark:text-amber-400">{item.id}</span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300">
-                      {item.totalDays} দিন
-                    </span>
-                  </div>
-                  <p className="font-bold text-slate-800 dark:text-slate-100">{item.applicantName}</p>
-                  <p className="text-slate-500 dark:text-slate-400">{item.startDate} → {item.endDate}</p>
-                </div>
-              ))}
+              {myReceipts.map((item) => {
+                const live = receiptStatuses[item.id.toUpperCase()];
+                const st = live?.status;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openStatusTracker(item.id)}
+                    className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-blue-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-amber-500/50 text-xs space-y-1 cursor-pointer transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-black text-blue-900 dark:text-amber-400">{item.id}</span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                          st === 'approved'
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                            : st === 'rejected'
+                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
+                            : 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {st === 'approved'
+                          ? 'অনুমোদিত'
+                          : st === 'rejected'
+                          ? 'বাতিল'
+                          : 'পর্যালোচনাধীন'}
+                      </span>
+                    </div>
+                    <p className="font-bold text-slate-800 dark:text-slate-100">{item.applicantName}</p>
+                    <p className="text-slate-500 dark:text-slate-400">
+                      {item.startDate} → {item.endDate} ({item.totalDays} দিন)
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

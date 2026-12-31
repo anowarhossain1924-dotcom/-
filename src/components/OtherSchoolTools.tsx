@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Percent,
   ArrowRight,
-  Bot,
+  PhoneCall,
   GraduationCap,
   Award,
   CalendarDays,
@@ -108,7 +108,7 @@ export default function OtherSchoolTools({ setView }: OtherSchoolToolsProps) {
     { id: 'results', label: 'পরীক্ষার ফলাফল', desc: 'মার্কশিট ও গ্রেড দেখুন', icon: Award, color: 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60' },
     { id: 'routines', label: 'রুটিন সমূহ', desc: 'ক্লাস ও পরীক্ষার সময়সূচী', icon: CalendarDays, color: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60' },
     { id: 'notice-board', label: 'নোটিশ বোর্ড', desc: 'স্কুলের সকল জরুরি ঘোষণা', icon: Bell, color: 'text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/60' },
-    { id: 'study-help', label: 'AI শিক্ষাসহায়িকা', desc: 'পড়াশোনা ও বাড়ির কাজের টিউটর', icon: Bot, color: 'text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-950/60' },
+    { id: 'contact', label: 'যোগাযোগ', desc: 'ফোন, ঠিকানা ও হোয়াটসঅ্যাপ তথ্য', icon: PhoneCall, color: 'text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-950/60' },
     { id: 'school-info', label: 'স্কুল পরিচিতি', desc: 'ইতিহাস, সুবিধা ও যোগাযোগ', icon: School, color: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/60' },
   ];
 

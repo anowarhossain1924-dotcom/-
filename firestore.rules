@@ -387,6 +387,55 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if isValidId(leaveId) && isAdmin();
     }
+
+    function isValidApplicationStatus(data, docId) {
+      return data.keys().hasAll([
+          'id', 'kind', 'status', 'applicantLabel', 'displayTitle', 'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'kind', 'status', 'applicantLabel', 'displayTitle',
+          'dateRange', 'totalDays', 'adminNote', 'submittedAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.kind in ['admission', 'leave'] &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.applicantLabel is string && data.applicantLabel.size() > 0 && data.applicantLabel.size() <= 100 &&
+        data.displayTitle is string && data.displayTitle.size() > 0 && data.displayTitle.size() <= 120 &&
+        isOptionalString(data, 'dateRange', 80) &&
+        isOptionalString(data, 'totalDays', 16) &&
+        isOptionalString(data, 'adminNote', 500) &&
+        data.submittedAt is string && data.submittedAt.size() > 0 && data.submittedAt.size() <= 80 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    // ---------------------------------------------------------
+    // Application Status Projection (Zero-PII split collection)
+    // Public: exact-ID get only + atomic pending create linked to parent app
+    // Admin: list, update decision/note, create backfill, delete
+    // ---------------------------------------------------------
+    match /application_status/{trackingId} {
+      allow get: if isValidId(trackingId);
+      allow list: if isAdmin();
+      allow create: if isValidId(trackingId) && isValidApplicationStatus(incoming(), trackingId) && (
+        (
+          incoming().status == 'pending' &&
+          !('adminNote' in incoming()) &&
+          !('updatedAt' in incoming()) &&
+          (
+            (incoming().kind == 'admission' && existsAfter(/databases/$(database)/documents/admissions/$(trackingId))) ||
+            (incoming().kind == 'leave' && existsAfter(/databases/$(database)/documents/leave_applications/$(trackingId)))
+          )
+        ) || isAdmin()
+      );
+      allow update: if isValidId(trackingId) && isValidApplicationStatus(incoming(), trackingId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().kind == existing().kind &&
+        incoming().submittedAt == existing().submittedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'applicantLabel', 'displayTitle', 'dateRange', 'totalDays', 'adminNote', 'updatedAt'
+        ]);
+      allow delete: if isValidId(trackingId) && isAdmin();
+    }
   }
 }
 

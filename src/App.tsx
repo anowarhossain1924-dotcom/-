@@ -11,8 +11,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useDynamicAppIcon } from './hooks/useDynamicAppIcon';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import StudyChatbot from './components/StudyChatbot';
-import StudyFloatingWidget from './components/StudyFloatingWidget';
 import Results from './components/Results';
 import LoadingScreen from './components/LoadingScreen';
 import ToolsHub, { ToolsTab } from './components/ToolsHub';
@@ -42,7 +40,8 @@ import {
   subscribeBanners, 
   subscribeSchoolInfo, 
   subscribeResults,
-  createApplicationInDb 
+  createApplicationInDb,
+  generateTrackingId,
 } from './lib/firestoreDb';
 
 import { 
@@ -54,8 +53,6 @@ import {
   FileText, 
   MapPin, 
   MessageSquare,
-  Bot,
-  Sparkles,
   Award,
   Calculator,
   FileSignature,
@@ -71,7 +68,6 @@ const VALID_VIEWS = new Set([
   'routines',
   'results',
   'tools',
-  'study-help',
   'school-info',
   'contact',
   'admin',
@@ -376,19 +372,20 @@ export default function App() {
 
 
   // --- HANDLERS ---
-  const handleAdmissionSubmit = (appForm: Omit<AdmissionApplication, 'id' | 'submittedAt' | 'status'>) => {
+  const handleAdmissionSubmit = async (
+    appForm: Omit<AdmissionApplication, 'id' | 'submittedAt' | 'status'>
+  ): Promise<AdmissionApplication> => {
     const newApplication: AdmissionApplication = {
       ...appForm,
-      id: 'ASK-' + Math.floor(100000 + Math.random() * 900000),
+      id: generateTrackingId('ASK'),
       submittedAt: new Date().toLocaleString('bn-BD', { hour12: true }),
       status: 'pending'
     };
+    await createApplicationInDb(newApplication);
     if (isAdminLoggedIn) {
       setApplications(prev => [newApplication, ...prev]);
     }
-    createApplicationInDb(newApplication).catch(err => {
-      console.error('Failed to submit admission application:', err);
-    });
+    return newApplication;
   };
 
   const navigateToAdmin = () => {
@@ -505,25 +502,21 @@ export default function App() {
                   <span className="inline-block text-xs font-bold text-blue-900 dark:text-amber-400 group-hover:underline">পরীক্ষা সূচী দেখুন →</span>
                 </div>
 
-                {/* Feature 4: Study AI Tutor (Requested for study help) */}
+                {/* Feature 4: School Tools Hub */}
                 <div 
-                  onClick={() => setView('study-help')}
-                  className="bg-gradient-to-b from-indigo-50/90 to-white dark:from-indigo-950/40 dark:to-slate-900 p-5 rounded-2xl border-2 border-indigo-200 dark:border-indigo-800/80 shadow-sm hover:shadow-md hover:border-amber-400 dark:hover:border-amber-400 transition-all cursor-pointer text-center space-y-3 group relative"
+                  onClick={() => openTool('gpa')}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-blue-300 dark:hover:border-amber-400 transition-all cursor-pointer text-center space-y-3 group"
                 >
-                  <div className="absolute top-2 right-2 bg-amber-400 text-blue-950 text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
-                    <Sparkles size={10} />
-                    <span>AI Tutor</span>
-                  </div>
                   <div className="mx-auto w-12 h-12 bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-amber-400 rounded-2xl flex items-center justify-center group-hover:bg-indigo-900 group-hover:text-amber-300 transition-colors duration-300">
-                    <Bot size={24} />
+                    <Wrench size={24} />
                   </div>
                   <div>
-                    <h4 className="text-base font-bold text-blue-950 dark:text-white">পড়াশোনায় সহায়তা</h4>
+                    <h4 className="text-base font-bold text-blue-950 dark:text-white">স্কুল টুলস</h4>
                     <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      গণিত, ইংরেজি ও বাড়ির কাজে সার্বক্ষণিক শিক্ষাসহায়িকা।
+                      GPA ক্যালকুলেটর, ছুটির আবেদন ও AI হেল্পডেস্ক।
                     </p>
                   </div>
-                  <span className="inline-block text-xs font-bold text-indigo-700 dark:text-amber-400 group-hover:underline">টিউটর শুরু করুন →</span>
+                  <span className="inline-block text-xs font-bold text-blue-900 dark:text-amber-400 group-hover:underline">টুলস খুলুন →</span>
                 </div>
 
                 {/* Feature 5: School Info */}
@@ -741,25 +734,6 @@ export default function App() {
           />
         )}
 
-        {/* Study Help / AI Tutor View */}
-        {currentView === 'study-help' && (
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in">
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center space-x-2 bg-indigo-100 dark:bg-indigo-950/70 text-indigo-900 dark:text-amber-300 px-4 py-1.5 rounded-full text-xs font-bold mb-3 border border-indigo-200 dark:border-indigo-800">
-                <Sparkles size={14} className="text-amber-500 animate-spin-slow" />
-                <span>Gemini 3.8 Flash দ্বারা পরিচালিত ২৪/৭ আদর্শ শিক্ষাসহায়িকা</span>
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-black text-blue-950 dark:text-amber-400 font-sans">
-                আদর্শ শিক্ষাসহায়িকা (AI Study Tutor)
-              </h2>
-              <p className="text-gray-600 dark:text-slate-400 text-xs sm:text-sm max-w-2xl mx-auto mt-2 leading-relaxed">
-                কোমলমতি শিক্ষার্থীদের পড়ালেখা, প্রাথমিক গণিত সমাধান, ইংরেজি গ্রামার, বানান, বাংলা ব্যাকরণ ও বাড়ির কাজে সার্বক্ষণিক আনন্দদায়ক সহায়তার জন্য নিচে প্রশ্ন লিখুন।
-              </p>
-            </div>
-            <StudyChatbot isFullPage={true} />
-          </section>
-        )}
-
         {/* School Info View */}
         {currentView === 'school-info' && (
           <AboutSchool info={schoolInfo} classes={CLASSES} />
@@ -792,14 +766,6 @@ export default function App() {
 
       {/* Footer */}
       <Footer info={schoolInfo} />
-
-      {/* Floating Study Assistant Widget */}
-      <StudyFloatingWidget 
-        onOpenFullPage={() => {
-          setView('study-help');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }} 
-      />
 
       {/* Offline Connectivity Status Toast */}
       <OfflineIndicator />

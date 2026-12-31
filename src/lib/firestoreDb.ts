@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   orderBy,
@@ -13,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import {
   AdmissionApplication,
+  ApplicationStatusRecord,
   BannerSlide,
   ExamResult,
   ExamRoutineItem,
@@ -32,6 +34,7 @@ const STORAGE_KEYS = {
   SCHOOL_INFO: 'adarsha_school_info_v2',
   RESULTS: 'adarsha_results_v2',
   LEAVE_APPLICATIONS: 'adarsha_leave_apps_v2',
+  STATUS_CACHE: 'adarsha_status_cache_v1',
 };
 
 function getLocalCache<T>(key: string): T | null {
@@ -61,6 +64,116 @@ function sanitizeId(id: string): string {
 
 function clampString(val: string | undefined | null, maxLen: number): string {
   return String(val ?? '').slice(0, maxLen);
+}
+
+const TRACKING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateTrackingId(prefix: 'ASK' | 'LV'): string {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const suffix = Array.from(bytes, (b) => TRACKING_ALPHABET[b % TRACKING_ALPHABET.length]).join('');
+  return `${prefix}-${suffix}`;
+}
+
+function getGraphemes(text: string): string[] {
+  try {
+    const Seg = (Intl as unknown as { Segmenter?: new (loc?: string, opts?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
+    if (Seg) {
+      return Array.from(new Seg('bn', { granularity: 'grapheme' }).segment(text), (s) => s.segment);
+    }
+  } catch {
+    // fallback below
+  }
+  return Array.from(text);
+}
+
+export function maskApplicantName(fullName: string): string {
+  const cleaned = String(fullName ?? '').trim();
+  if (!cleaned) return 'আবেদনকারী';
+  const parts = cleaned.split(/\s+/).slice(0, 3);
+  return parts
+    .map((word) => {
+      const g = getGraphemes(word);
+      if (g.length <= 1) return `${g[0] || ''}*`;
+      if (g.length <= 3) return `${g[0]}**`;
+      return `${g.slice(0, 2).join('')}***`;
+    })
+    .join(' ')
+    .slice(0, 100);
+}
+
+function toApplicationStatusDoc(record: ApplicationStatusRecord) {
+  const docData: Record<string, unknown> = {
+    id: sanitizeId(record.id),
+    kind: record.kind === 'leave' ? 'leave' : 'admission',
+    status: record.status,
+    applicantLabel: clampString(record.applicantLabel, 100) || 'আবেদনকারী',
+    displayTitle: clampString(record.displayTitle, 120) || 'আবেদন',
+    submittedAt: clampString(record.submittedAt, 80),
+  };
+  if (record.dateRange) docData.dateRange = clampString(record.dateRange, 80);
+  if (record.totalDays) docData.totalDays = clampString(record.totalDays, 16);
+  if (record.adminNote !== undefined && record.adminNote !== '') {
+    docData.adminNote = clampString(record.adminNote, 500);
+  } else if (record.adminNote === '' && record.updatedAt) {
+    docData.adminNote = '';
+  }
+  if (record.updatedAt) docData.updatedAt = clampString(record.updatedAt, 64);
+  return docData;
+}
+
+export function getCachedApplicationStatus(trackingId: string): ApplicationStatusRecord | null {
+  const cleanId = trackingId.trim().toUpperCase();
+  if (!cleanId) return null;
+  const cache = getLocalCache<Record<string, ApplicationStatusRecord>>(STORAGE_KEYS.STATUS_CACHE) || {};
+  return cache[cleanId] || null;
+}
+
+function saveCachedApplicationStatus(record: ApplicationStatusRecord) {
+  const cache = getLocalCache<Record<string, ApplicationStatusRecord>>(STORAGE_KEYS.STATUS_CACHE) || {};
+  const next: Record<string, ApplicationStatusRecord> = {
+    ...cache,
+    [record.id.toUpperCase()]: record,
+  };
+  // Keep cache bounded to 30 entries
+  const keys = Object.keys(next);
+  if (keys.length > 30) {
+    keys.slice(0, keys.length - 30).forEach((k) => delete next[k]);
+  }
+  setLocalCache(STORAGE_KEYS.STATUS_CACHE, next);
+}
+
+export async function getApplicationStatusById(trackingId: string): Promise<{
+  record: ApplicationStatusRecord | null;
+  fromCache: boolean;
+}> {
+  const cleanId = trackingId.trim().toUpperCase();
+  if (!cleanId || cleanId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(cleanId)) {
+    return { record: null, fromCache: false };
+  }
+
+  try {
+    const snap = await getDoc(doc(db, 'application_status', cleanId));
+    if (snap.exists()) {
+      const data = snap.data() as ApplicationStatusRecord;
+      saveCachedApplicationStatus(data);
+      return { record: data, fromCache: false };
+    }
+    return { record: null, fromCache: false };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `application_status/${cleanId}`, false);
+    const cached = getCachedApplicationStatus(cleanId);
+    if (cached) {
+      return { record: cached, fromCache: true };
+    }
+    throw error;
+  }
 }
 
 function toNoticeDoc(notice: Notice) {
@@ -583,20 +696,43 @@ export async function deleteExamRoutineFromDb(id: string) {
 
 export async function createApplicationInDb(appItem: AdmissionApplication) {
   const id = sanitizeId(appItem.id);
-  const payload = toApplicationDoc({ ...appItem, id, status: 'pending' });
+  const normalized: AdmissionApplication = { ...appItem, id, status: 'pending' };
+  const payload = toApplicationDoc(normalized);
+  const statusRecord: ApplicationStatusRecord = {
+    id,
+    kind: 'admission',
+    status: 'pending',
+    applicantLabel: maskApplicantName(normalized.studentNameBn || normalized.studentNameEn),
+    displayTitle: `শ্রেণি: ${normalized.classApplied}`,
+    submittedAt: normalized.submittedAt,
+  };
   try {
-    await setDoc(doc(db, 'admissions', id), payload);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'admissions', id), payload);
+    batch.set(doc(db, 'application_status', id), toApplicationStatusDoc(statusRecord));
+    await batch.commit();
+    saveCachedApplicationStatus(statusRecord);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `admissions/${id}`);
+    throw error;
   }
 }
 
 export async function updateApplicationStatusInDb(
   id: string,
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'pending' | 'approved' | 'rejected',
+  adminNote = '',
+  meta?: {
+    studentName?: string;
+    classApplied?: string;
+    submittedAt?: string;
+  }
 ) {
   const cleanId = sanitizeId(id);
+  const updatedAt = new Date().toISOString();
+  const cleanNote = clampString(adminNote, 500);
   const current = getLocalCache<AdmissionApplication[]>(STORAGE_KEYS.APPLICATIONS) || [];
+  const existingApp = current.find((a) => a.id === cleanId);
   setLocalCache(
     STORAGE_KEYS.APPLICATIONS,
     current.map((a) => (a.id === cleanId ? { ...a, status } : a))
@@ -604,6 +740,23 @@ export async function updateApplicationStatusInDb(
 
   try {
     await updateDoc(doc(db, 'admissions', cleanId), { status });
+
+    const submittedAt =
+      meta?.submittedAt || existingApp?.submittedAt || new Date().toLocaleString('bn-BD', { hour12: true });
+    const statusRecord: ApplicationStatusRecord = {
+      id: cleanId,
+      kind: 'admission',
+      status,
+      applicantLabel: maskApplicantName(
+        meta?.studentName || existingApp?.studentNameBn || existingApp?.studentNameEn || 'শিক্ষার্থী'
+      ),
+      displayTitle: `শ্রেণি: ${meta?.classApplied || existingApp?.classApplied || 'নির্ধারিত নয়'}`,
+      adminNote: cleanNote,
+      submittedAt,
+      updatedAt,
+    };
+    await setDoc(doc(db, 'application_status', cleanId), toApplicationStatusDoc(statusRecord));
+    saveCachedApplicationStatus(statusRecord);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `admissions/${cleanId}`);
   }
@@ -619,6 +772,7 @@ export async function deleteApplicationFromDb(id: string) {
 
   try {
     await deleteDoc(doc(db, 'admissions', cleanId));
+    await deleteDoc(doc(db, 'application_status', cleanId)).catch(() => {});
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `admissions/${cleanId}`);
   }
@@ -657,6 +811,7 @@ export async function saveSchoolInfoToDb(info: SchoolInfo) {
   setLocalCache(STORAGE_KEYS.SCHOOL_INFO, info);
   try {
     await setDoc(doc(db, 'school_info', 'main'), toSchoolInfoDoc(info));
+    fetch('/api/school-logo/refresh', { method: 'POST' }).catch(() => {});
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'school_info/main');
   }
@@ -871,9 +1026,24 @@ export function subscribeLeaveApplications(onUpdate: (data: LeaveApplication[]) 
 
 export async function createLeaveApplicationInDb(item: LeaveApplication) {
   const id = sanitizeId(item.id);
-  const payload = toLeaveApplicationDoc({ ...item, id, status: 'pending' });
+  const normalized: LeaveApplication = { ...item, id, status: 'pending' };
+  const payload = toLeaveApplicationDoc(normalized);
+  const statusRecord: ApplicationStatusRecord = {
+    id,
+    kind: 'leave',
+    status: 'pending',
+    applicantLabel: maskApplicantName(normalized.applicantName),
+    displayTitle: clampString(normalized.leaveType, 120),
+    dateRange: `${normalized.startDate} → ${normalized.endDate}`,
+    totalDays: clampString(normalized.totalDays, 16),
+    submittedAt: normalized.submittedAt,
+  };
   try {
-    await setDoc(doc(db, 'leave_applications', id), payload);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'leave_applications', id), payload);
+    batch.set(doc(db, 'application_status', id), toApplicationStatusDoc(statusRecord));
+    await batch.commit();
+    saveCachedApplicationStatus(statusRecord);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `leave_applications/${id}`);
     throw error;
@@ -883,12 +1053,21 @@ export async function createLeaveApplicationInDb(item: LeaveApplication) {
 export async function updateLeaveApplicationInDb(
   id: string,
   status: 'pending' | 'approved' | 'rejected',
-  adminNote = ''
+  adminNote = '',
+  meta?: {
+    applicantName?: string;
+    leaveType?: string;
+    startDate?: string;
+    endDate?: string;
+    totalDays?: string;
+    submittedAt?: string;
+  }
 ) {
   const cleanId = sanitizeId(id);
   const updatedAt = new Date().toISOString();
   const cleanNote = clampString(adminNote, 1000);
   const current = getLocalCache<LeaveApplication[]>(STORAGE_KEYS.LEAVE_APPLICATIONS) || [];
+  const existingItem = current.find((item) => item.id === cleanId);
   setLocalCache(
     STORAGE_KEYS.LEAVE_APPLICATIONS,
     current.map((item) =>
@@ -902,6 +1081,24 @@ export async function updateLeaveApplicationInDb(
       adminNote: cleanNote,
       updatedAt,
     });
+
+    const startDate = meta?.startDate || existingItem?.startDate || '';
+    const endDate = meta?.endDate || existingItem?.endDate || '';
+    const statusRecord: ApplicationStatusRecord = {
+      id: cleanId,
+      kind: 'leave',
+      status,
+      applicantLabel: maskApplicantName(meta?.applicantName || existingItem?.applicantName || 'আবেদনকারী'),
+      displayTitle: clampString(meta?.leaveType || existingItem?.leaveType || 'ছুটির আবেদন', 120),
+      dateRange: startDate && endDate ? `${startDate} → ${endDate}` : undefined,
+      totalDays: meta?.totalDays || existingItem?.totalDays || undefined,
+      adminNote: clampString(cleanNote, 500),
+      submittedAt:
+        meta?.submittedAt || existingItem?.submittedAt || new Date().toLocaleString('bn-BD', { hour12: true }),
+      updatedAt,
+    };
+    await setDoc(doc(db, 'application_status', cleanId), toApplicationStatusDoc(statusRecord));
+    saveCachedApplicationStatus(statusRecord);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `leave_applications/${cleanId}`);
   }
@@ -917,6 +1114,7 @@ export async function deleteLeaveApplicationFromDb(id: string) {
 
   try {
     await deleteDoc(doc(db, 'leave_applications', cleanId));
+    await deleteDoc(doc(db, 'application_status', cleanId)).catch(() => {});
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `leave_applications/${cleanId}`);
   }
